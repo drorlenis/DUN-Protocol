@@ -30,7 +30,7 @@ ARCHIVO_BOVEDA = "boveda_soberana_dun.enc"
 ARCHIVO_PARES = "pares_dun.json"
 
 # Lista abierta de nodos semilla (IPs publicas o direcciones .onion gratuitas de Tor)
-NODOS_SEMILLA_DUN = ["https://2a354b356088f7.app.lhr.life"]
+NODOS_SEMILLA_DUN = ["https://nodo.dinerouniversal.org"]
 HASH_GENESIS_OFICIAL = "000e025e89d573a4863ec74c0c471a3635e9dc85d7e89637efd42b9c2acea32c"
 
 # Reglas monetarias inmutables del protocolo DUN
@@ -714,7 +714,7 @@ def inicio():
     <div class="app">
         <div class="top-bar">
             <div class="marca"><span class="punto"></span> DUN Wallet</div>
-            <a href="/portal" class="pill">Portal Oficial ↗</a>
+            <a href="/portal" class="pill">Portal Oficial ↗</a> <a href="http://127.0.0.1:5001" target="_blank" class="pill" style="background:#78350f;color:#fbbf24;">Mempool ↗</a>
         </div>
         <div class="hero">
             <div class="saldo" id="dun">{mi_dun} DUN</div>
