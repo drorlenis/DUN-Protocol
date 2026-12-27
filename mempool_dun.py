@@ -20,12 +20,12 @@ def consultar_db():
         tot_fees_hist = conn.execute("SELECT COALESCE(SUM(CAST(comision_dun AS REAL)), 0) FROM transacciones").fetchone()[0]
         carriles = conn.execute("SELECT carril, COUNT(*) as cnt, COALESCE(SUM(CAST(recompensa AS REAL)), 0) as total FROM bloques GROUP BY carril").fetchall()
         try:
-            stakers = conn.execute("SELECT direccion, CAST(monto_dun AS REAL) as stk FROM staking WHERE CAST(monto_dun AS REAL) > 0 ORDER BY stk DESC LIMIT 10").fetchall()
-            tot_staking = conn.execute("SELECT COALESCE(SUM(CAST(monto_dun AS REAL)), 0) FROM staking").fetchone()[0]
+            stakers = conn.execute("SELECT direccion, CAST(monto_bloqueado AS REAL) as stk FROM staking_usuarios WHERE CAST(monto_bloqueado AS REAL) > 0 ORDER BY stk DESC LIMIT 10").fetchall()
+            tot_staking = conn.execute("SELECT COALESCE(SUM(CAST(monto_bloqueado AS REAL)), 0) FROM staking_usuarios").fetchone()[0]
         except Exception:
             stakers, tot_staking = [], 0.0
         try:
-            aliases = dict(conn.execute("SELECT direccion, alias FROM alias_dun").fetchall())
+            aliases = dict(conn.execute("SELECT direccion, alias FROM alias_directorio").fetchall())
         except Exception:
             aliases = {}
     finally:
