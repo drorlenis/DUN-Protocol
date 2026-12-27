@@ -216,7 +216,8 @@ def verificar_lista_bloques(bloques):
         except Exception:
             return False
         rec = hashlib.sha256(f"{a['indice']}{a['minero']}{a['carril']}{a['recompensa']}{a['hash_anterior']}{a['nonce']}".encode()).hexdigest()
-        if a["hash"] != rec or not rec.startswith("000"):
+        pref_req = "00" if a.get("carril") == "MOVIL" else "000"
+        if a["hash"] != rec or not rec.startswith(pref_req):
             return False
     return True
 
@@ -518,7 +519,9 @@ def api_minar_movil():
         if suministro + rec_movil > MAX_SUMINISTRO_DUN:
             return {"error": "Suministro maximo alcanzado"}, 400
         h_real = hashlib.sha256(f"{nuevo_idx}{minero}MOVIL{rec_str}{hash_ant}{nonce}".encode()).hexdigest()
-        if h_real != h_cliente or not h_real.startswith("000"):
+        if h_real != h_cliente or not h_real.startswith("00"):
+            return {"error": "Hash PoW movil no valido"}, 400
+        if str(datos.get("audit_hash", "")) != hash_ant:
             return {"error": "Hash PoW no valido"}, 400
         ts_ahora = time.time()
         if ts_ahora <= float(ult["timestamp"]):
