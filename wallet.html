@@ -490,6 +490,7 @@ function actualizarUI(bloques, txs, estadoTxt) {
     const guardado = parseFloat(localStorage.getItem("dun_saldo_" + dirMemoria) || "0");
     if (guardado > saldo) saldo = guardado;
   }
+  if (estadoTxt.includes("Malla P2P")) { localStorage.setItem("dun_saldo_" + dirMemoria, String(Math.max(0, saldo))); } else { const g = parseFloat(localStorage.getItem("dun_saldo_" + dirMemoria) || "0"); if (g > saldo) saldo = g; }
   saldoNum = Math.max(0, saldo);
   document.getElementById("saldo-txt").innerText = saldoNum.toFixed(4);
   document.getElementById("disp-enviar").innerText = saldoNum.toFixed(4);
