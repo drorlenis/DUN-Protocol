@@ -1,0 +1,8 @@
+flask
+mnemonic
+pqcrypto
+cryptography
+waitress
+requests
+qrcode
+pillow

@@ -1,0 +1,6 @@
+*.enc
+*.db
+*.db-wal
+*.db-shm
+pares_dun.json
+__pycache__/
