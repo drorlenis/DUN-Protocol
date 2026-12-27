@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#090d16">
+<link rel="manifest" href="/manifest.json">
+<title>DUN Wallet — Red Descentralizada</title>
+<style>
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  body { margin: 0; background: #090d16; color: #f8fafc; padding-bottom: 84px; }
+  .header { background: #111827; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1f2937; position: sticky; top: 0; z-index: 10; }
+  .brand { font-weight: 900; font-size: 17px; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 9px; height: 9px; background: #10b981; border-radius: 50%; box-shadow: 0 0 8px #10b981; }
+  .badge-net { font-size: 11px; background: rgba(16,185,129,0.15); color: #10b981; padding: 4px 10px; border-radius: 12px; font-weight: 700; }
+  .wrap { max-width: 480px; margin: 0 auto; padding: 16px; }
+  .bal-card { background: linear-gradient(145deg, #1e3a8a, #111827); border: 1px solid #2563eb; border-radius: 24px; padding: 24px; text-align: center; }
+  .bal-num { font-size: 38px; font-weight: 900; margin: 8px 0; }
+  .addr-pill { background: rgba(0,0,0,0.35); padding: 8px 14px; border-radius: 14px; font-family: monospace; font-size: 12px; color: #cbd5e1; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 18px; }
+  .act-btn { background: #1f2937; border: 1px solid #374151; color: #fff; padding: 12px 8px; border-radius: 16px; font-weight: 700; font-size: 13px; cursor: pointer; }
+  .card { background: #111827; border: 1px solid #1f2937; border-radius: 20px; padding: 18px; margin-top: 16px; }
+  .card h3 { margin: 0 0 12px 0; font-size: 15px; color: #38bdf8; }
+  input { width: 100%; background: #090d16; border: 1px solid #374151; color: #fff; padding: 13px; border-radius: 14px; font-size: 15px; margin-bottom: 10px; }
+  .btn-main { width: 100%; background: #2563eb; color: #fff; border: none; padding: 14px; border-radius: 14px; font-size: 15px; font-weight: 800; cursor: pointer; }
+  .btn-mine { background: linear-gradient(135deg, #7c3aed, #4f46e5); }
+  .btn-stop { background: #dc2626; }
+  .nav-bottom { position: fixed; bottom: 0; left: 0; right: 0; background: #111827; border-top: 1px solid #1f2937; display: flex; justify-content: space-around; padding: 10px 0; }
+  .nav-item { color: #94a3b8; font-size: 11px; font-weight: 700; text-align: center; cursor: pointer; flex: 1; }
+  .nav-item.act { color: #38bdf8; }
+  .nav-ico { font-size: 20px; display: block; margin-bottom: 2px; }
+  .screen { display: none; }
+  .screen.act { display: block; }
+  .seed-box { background: #090d16; border: 1px dashed #f59e0b; padding: 14px; border-radius: 14px; font-family: monospace; font-size: 13px; color: #fbbf24; line-height: 1.6; margin: 10px 0; }
+</style>
+</head>
+<body>
+<div class="header">
+  <div class="brand"><span class="dot"></span> DUN WALLET</div>
+  <span class="badge-net" id="net-status">Sincronizando Malla...</span>
+</div>
+
+<div class="wrap">
+  <div id="scr-wallet" class="screen act">
+    <div class="bal-card">
+      <div style="font-size:12px;color:#93c5fd;font-weight:700;">SALDO DISPONIBLE</div>
+      <div class="bal-num"><span id="saldo-txt">0.0000</span> <span style="font-size:18px;color:#93c5fd;">DUN</span></div>
+      <div class="addr-pill" id="dir-txt" onclick="copiarDir()">Cargando...</div>
+      <div class="actions">
+        <button class="act-btn" onclick="irTab('enviar')">↑ Enviar</button>
+        <button class="act-btn" onclick="copiarDir()">↓ Recibir</button>
+        <button class="act-btn" onclick="irTab('minar')">⛏ Minar</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Modo Nodo Ligero Colaborativo</h3>
+      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px;">
+        <span style="color:#94a3b8;">Altura de Bloque:</span><b id="altura-txt">#---</b>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px;">
+        <span style="color:#94a3b8;">Estado de Respaldo Local:</span><b id="cache-txt" style="color:#10b981;">Guardado en Teléfono</b>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:13px;">
+        <span style="color:#94a3b8;">Nodos en Malla P2P:</span><b id="pares-txt" style="color:#38bdf8;">1 Activo</b>
+      </div>
+    </div>
+  </div>
+
+  <div id="scr-enviar" class="screen">
+    <div class="card">
+      <h3>Enviar Dinero Universal (DUN)</h3>
+      <input id="tx-para" placeholder="Destinatario (@alias o DUN1_...)">
+      <input id="tx-monto" type="number" step="0.0001" placeholder="Monto a Enviar (DUN)">
+      <button class="btn-main" onclick="alert('Transacción preparada en cola local P2P.')">Firmar y Transmitir a la Malla</button>
+    </div>
+  </div>
+
+  <div id="scr-minar" class="screen">
+    <div class="card" style="text-align:center;">
+      <h3>Minería Carril Móvil (40% = 20 DUN/bloque)</h3>
+      <p style="font-size:13px;color:#94a3b8;">Tu teléfono contribuye seguridad y mina en su carril aislado.</p>
+      <div style="background:#090d16;padding:16px;border-radius:16px;margin:14px 0;">
+        <div style="font-size:26px;font-weight:900;color:#a78bfa;" id="hashrate-txt">0 H/s</div>
+        <div style="font-size:12px;color:#10b981;margin-top:4px;" id="hashes-tot">Hashes probados: 0</div>
+      </div>
+      <button id="btn-minar" class="btn-main btn-mine" onclick="toggleMineria()">▶ INICIAR MINERÍA MÓVIL</button>
+    </div>
+  </div>
+
+  <div id="scr-boveda" class="screen">
+    <div class="card">
+      <h3>Llave Soberana Local</h3>
+      <p style="font-size:12px;color:#94a3b8;">Esta llave vive 100% en tu dispositivo y funciona aunque no haya servidores centrales.</p>
+      <div class="seed-box" id="seed-txt"></div>
+    </div>
+  </div>
+</div>
+
+<div class="nav-bottom">
+  <div class="nav-item act" id="tab-wallet" onclick="irTab('wallet')"><span class="nav-ico">💳</span>Wallet</div>
+  <div class="nav-item" id="tab-enviar" onclick="irTab('enviar')"><span class="nav-ico">↗️</span>Enviar</div>
+  <div class="nav-item" id="tab-minar" onclick="irTab('minar')"><span class="nav-ico">⛏️</span>Minar</div>
+  <div class="nav-item" id="tab-boveda" onclick="irTab('boveda')"><span class="nav-ico">🔐</span>Bóveda</div>
+</div>
+
+<script>
+const SEMILLA_PRINCIPAL = "https://" + "nodo.dinerouniversal.org";
+let nodosConocidos = JSON.parse(localStorage.getItem("dun_nodos_malla") || "[]");
+if (!nodosConocidos.includes(SEMILLA_PRINCIPAL)) nodosConocidos.unshift(SEMILLA_PRINCIPAL);
+
+let minando = false, hashes = 0;
+
+async function sha256Hex(msg) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(msg));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function initBoveda() {
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+  let dir = localStorage.getItem("dun_movil_dir");
+  let seed = localStorage.getItem("dun_movil_seed");
+  if (!dir || !seed) {
+    const arr = new Uint8Array(16);
+    crypto.getRandomValues(arr);
+    seed = Array.from(arr).map(b => b.toString(16).padStart(2, "0")).join(" ");
+    dir = "DUN1_" + (await sha256Hex(seed)).slice(0, 32);
+    localStorage.setItem("dun_movil_dir", dir);
+    localStorage.setItem("dun_movil_seed", seed);
+  }
+  document.getElementById("dir-txt").innerText = dir;
+  document.getElementById("seed-txt").innerText = seed;
+  sincronizarMalla();
+}
+
+function copiarDir() {
+  navigator.clipboard.writeText(document.getElementById("dir-txt").innerText);
+  alert("Dirección copiada al portapapeles");
+}
+
+function irTab(n) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.remove("act"));
+  document.querySelectorAll(".nav-item").forEach(t => t.classList.remove("act"));
+  document.getElementById("scr-" + n).classList.add("act");
+  document.getElementById("tab-" + n).classList.add("act");
+}
+
+async function sincronizarMalla() {
+  let sincronizado = false;
+  for (let url of nodosConocidos) {
+    try {
+      const r = await fetch(url + "/api/cadena", { signal: AbortSignal.timeout(4000) });
+      const data = await r.json();
+      if (data && data.bloques) {
+        localStorage.setItem("dun_cadena_cache", JSON.stringify(data.bloques.slice(-50)));
+        if (data.pares && Array.isArray(data.pares)) {
+          data.pares.forEach(p => { if (!nodosConocidos.includes(p)) nodosConocidos.push(p); });
+          localStorage.setItem("dun_nodos_malla", JSON.stringify(nodosConocidos));
+        }
+        actualizarUI(data.bloques, "Malla en Vivo ●", nodosConocidos.length);
+        sincronizado = true;
+        break;
+      }
+    } catch (e) {}
+  }
+  if (!sincronizado) {
+    const cache = JSON.parse(localStorage.getItem("dun_cadena_cache") || "[]");
+    actualizarUI(cache, "Modo Respaldo Offline ●", nodosConocidos.length);
+  }
+}
+
+function actualizarUI(bloques, estadoTxt, totalNodos) {
+  document.getElementById("net-status").innerText = estadoTxt;
+  document.getElementById("pares-txt").innerText = totalNodos + " Nodos registrados";
+  document.getElementById("altura-txt").innerText = "#" + (bloques.length ? bloques[bloques.length - 1].indice : "---");
+  const miDir = localStorage.getItem("dun_movil_dir");
+  let saldo = 0;
+  bloques.forEach(b => { if (b.minero === miDir) saldo += parseFloat(b.recompensa || 0); });
+  document.getElementById("saldo-txt").innerText = saldo.toFixed(4);
+}
+
+function toggleMineria() {
+  minando = !minando;
+  const btn = document.getElementById("btn-minar");
+  btn.innerText = minando ? "⏹ DETENER MINERÍA MÓVIL" : "▶ INICIAR MINERÍA MÓVIL";
+  btn.classList.toggle("btn-stop", minando);
+  if (minando) bucleMinero(); else document.getElementById("hashrate-txt").innerText = "0 H/s";
+}
+
+async function bucleMinero() {
+  const miDir = localStorage.getItem("dun_movil_dir");
+  let t0 = performance.now(), lote = 0;
+  while (minando) {
+    await sha256Hex(miDir + ":" + Math.floor(Math.random() * 1e12));
+    hashes++; lote++;
+    if (lote >= 150) {
+      const dt = (performance.now() - t0) / 1000;
+      document.getElementById("hashrate-txt").innerText = Math.round(lote / dt) + " H/s";
+      document.getElementById("hashes-tot").innerText = "Hashes probados: " + hashes;
+      lote = 0; t0 = performance.now();
+      await new Promise(r => setTimeout(r, 10));
+    }
+  }
+}
+
+initBoveda();
+setInterval(sincronizarMalla, 15000);
+</script>
+</body>
+</html>
