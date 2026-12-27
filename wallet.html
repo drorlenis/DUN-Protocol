@@ -113,7 +113,7 @@
   <div id="scr-minar" class="screen">
     <div class="card" style="text-align:center;">
       <h3>Minería Carril Móvil (40% = 20 DUN/bloque)</h3>
-      <p style="font-size:13px;color:#94a3b8;">Cálculo SHA-256 nativo en tu procesador móvil.</p>
+      <p style="font-size:13px;color:#94a3b8;">Nodo Móvil Activo: audita bloques, respalda la cadena en tu teléfono y gana 20 DUN.</p>
       <div style="background:#090d16;padding:16px;border-radius:16px;margin:14px 0;">
         <div style="font-size:26px;font-weight:900;color:#a78bfa;" id="hashrate-txt">0 H/s</div>
         <div style="font-size:12px;color:#10b981;margin-top:4px;" id="hashes-tot">Hashes probados: 0</div>
@@ -358,11 +358,11 @@ async function bucleMinero() {
           document.getElementById("hashes-tot").innerText = `Hashes: ${hashes} | Bloques Móvil ganados: ${bloquesMovilGanados}`;
           await new Promise(r => setTimeout(r, 1));
         }
-        if (hHex.startsWith("000")) {
+        if (hHex.startsWith("00")) {
           const res = await fetch(SEMILLA_PRINCIPAL + "/api/minar_movil", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ minero: dirMemoria, nonce: nonce, hash: hHex })
+            body: JSON.stringify({ minero: dirMemoria, nonce: nonce, hash: hHex, audit_hash: hashAnt })
           });
           if (res.ok) {
             bloquesMovilGanados++;
