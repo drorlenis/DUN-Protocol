@@ -336,17 +336,42 @@ function toggleMineria() {
   if (minando) bucleMinero(); else document.getElementById("hashrate-txt").innerText = "0 H/s";
 }
 
+let bloquesMovilGanados = 0;
 async function bucleMinero() {
   let t0 = performance.now(), lote = 0;
   while (minando) {
-    await sha256Hex(dirMemoria + ":" + Math.floor(Math.random() * 1e13));
-    hashes++; lote++;
-    if (lote >= 150) {
+    try {
+      const r = await fetch(SEMILLA_PRINCIPAL + "/api/cadena_completa", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+      const data = await r.json();
+      const bloques = data.bloques || [];
+      const ult = bloques[bloques.length - 1];
+      const idx = ult ? (ult.indice + 1) : 1;
+      const hashAnt = ult ? ult.hash : "0".repeat(64);
+      const recStr = "20.00000000";
+      for (let i = 0; i < 400 && minando; i++) {
+        const nonce = String(Math.floor(Math.random() * 1e14));
+        const hHex = await sha256Hex(`${idx}${dirMemoria}MOVIL${recStr}${hashAnt}${nonce}`);
+        hashes++; lote++;
+        if (hHex.startsWith("000")) {
+          const res = await fetch(SEMILLA_PRINCIPAL + "/api/minar_movil", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ minero: dirMemoria, nonce: nonce, hash: hHex })
+          });
+          if (res.ok) {
+            bloquesMovilGanados++;
+            sincronizarMalla();
+          }
+          break;
+        }
+      }
       const dt = Math.max(0.1, (performance.now() - t0) / 1000);
       document.getElementById("hashrate-txt").innerText = Math.round(lote / dt) + " H/s";
-      document.getElementById("hashes-tot").innerText = "Hashes probados: " + hashes;
+      document.getElementById("hashes-tot").innerText = `Hashes: ${hashes} | Bloques Móvil ganados: ${bloquesMovilGanados}`;
       lote = 0; t0 = performance.now();
-      await new Promise(r => setTimeout(r, 20));
+      await new Promise(r => setTimeout(r, 30));
+    } catch (e) {
+      await new Promise(r => setTimeout(r, 1500));
     }
   }
 }
