@@ -86,11 +86,11 @@ def explorer_completo():
         if q.isdigit():
             b_enc = conn.execute("SELECT * FROM bloques WHERE indice = ?", (int(q),)).fetchone()
             if b_enc:
-                res_busqueda = f"<div class='search-res'><b>Bloque #{b_enc['indice']}</b> ({b_enc['carril']}) • Recompensa: <b>{b_enc['recompensa']} DUN</b> • Minero: <code>{b_enc['minero']}</code> • Hash: <code>{b_enc['hash']}</code></div>"
+                res_busqueda = f"<div class='search-res'><b>Bloque #{b_enc['indice']}</b> ({html.escape(str(b_enc['carril']))}) • Recompensa: <b>{html.escape(str(b_enc['recompensa']))} DUN</b> • Minero: <code>{html.escape(str(b_enc['minero']))}</code> • Hash: <code>{html.escape(str(b_enc['hash']))}</code></div>"
         else:
             tx_enc = conn.execute("SELECT * FROM transacciones WHERE tx_hash LIKE ? OR de LIKE ? OR para LIKE ? LIMIT 1", (f"%{q}%", f"%{q}%", f"%{q}%")).fetchone()
             if tx_enc:
-                res_busqueda = f"<div class='search-res'><b>TX {tx_enc['tx_hash']}</b> • De: <code>{tx_enc['de']}</code> → Para: <code>{tx_enc['para']}</code> • Monto: <b>{tx_enc['dun']} DUN</b> • Bloque: <b>{tx_enc['bloque_indice']}</b></div>"
+                res_busqueda = f"<div class='search-res'><b>TX {html.escape(str(tx_enc['tx_hash']))}</b> • De: <code>{html.escape(str(tx_enc['de']))}</code> → Para: <code>{html.escape(str(tx_enc['para']))}</code> • Monto: <b>{html.escape(str(tx_enc['dun']))} DUN</b> • Bloque: <b>{tx_enc['bloque_indice']}</b></div>"
         conn.close()
         if not res_busqueda:
             res_busqueda = "<div class='search-res' style='border-color:#ef4444;color:#fca5a5;'>Sin resultados para esa búsqueda.</div>"

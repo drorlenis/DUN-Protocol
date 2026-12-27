@@ -373,6 +373,8 @@ def contar_nodos():
 def es_localhost():
     if request.remote_addr not in ("127.0.0.1", "::1"):
         return False
+    if request.host not in ("127.0.0.1:5000", "localhost:5000"):
+        return False
     for h in ("X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP", "Forwarded"):
         if request.headers.get(h):
             return False
@@ -500,6 +502,58 @@ def agregar_cors_seguro(resp):
     return resp
 
 
+
+def sellar_bloque_consenso(conn, minero, carril, nonce, hash_cliente=None, audit_hash=None):
+    if carril not in CARRILES or not es_direccion_valida(minero):
+        return None, "Carril o direccion invalida"
+    ult = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 1").fetchone()
+    if not ult:
+        return None, "Cadena vacia"
+    nuevo_idx = int(ult["indice"]) + 1
+    hash_ant = str(ult["hash"])
+    if audit_hash is not None and str(audit_hash) != hash_ant:
+        return None, "Cadena desincronizada, reintentando"
+    recompensa = (calcular_recompensa_base(nuevo_idx) * CARRILES[carril]).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
+    circ = suministro_total_dec(conn)
+    if circ + recompensa > MAX_SUMINISTRO_DUN:
+        recompensa = max(Decimal("0"), MAX_SUMINISTRO_DUN - circ)
+    rec_str = fmt_dun(recompensa)
+    prefijo = "00" if carril == "MOVIL" else "000"
+    dif_bloque = 2 if carril == "MOVIL" else calcular_dificultad(conn)
+    hash_real = hashlib.sha256(f"{nuevo_idx}{minero}{carril}{rec_str}{hash_ant}{nonce}".encode()).hexdigest()
+    if hash_cliente and hash_real != hash_cliente:
+        return None, "Hash no coincide"
+    if not hash_real.startswith(prefijo):
+        return None, "Prueba de trabajo insuficiente"
+    ts_ahora = max(time.time(), float(ult["timestamp"]) + 0.01)
+    txs_pend = conn.execute("SELECT comision_dun FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC LIMIT 500").fetchall()
+    fees_bloque = sum((Decimal(t["comision_dun"]) for t in txs_pend), Decimal("0"))
+    if fees_bloque > 0:
+        acreditar_comision_al_pool_o1(conn, fees_bloque)
+    conn.execute(
+        "INSERT INTO bloques (indice, timestamp, minero, carril, recompensa, comisiones_dun, dificultad, hash_anterior, nonce, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (nuevo_idx, ts_ahora, minero, carril, rec_str, str(fees_bloque), dif_bloque, hash_ant, str(nonce), hash_real)
+    )
+    conn.execute("UPDATE transacciones SET bloque_indice = ? WHERE id IN (SELECT id FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC LIMIT 500)", (nuevo_idx,))
+    return {"indice": nuevo_idx, "recompensa": rec_str, "hash": hash_real, "dif": dif_bloque}, None
+
+
+@app.route("/api/trabajo_movil")
+def api_trabajo_movil():
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=180):
+        return {"error": "Rate limit"}, 429
+    conn = conectar_db()
+    try:
+        ult = conn.execute("SELECT indice, hash FROM bloques ORDER BY indice DESC LIMIT 1").fetchone()
+        if not ult:
+            return {"error": "Cadena vacia"}, 400
+        nuevo_idx = int(ult["indice"]) + 1
+        rec_movil = (calcular_recompensa_base(nuevo_idx) * CARRILES["MOVIL"]).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
+        return {"ok": True, "indice": nuevo_idx, "hash_anterior": str(ult["hash"]), "recompensa": fmt_dun(rec_movil)}
+    finally:
+        conn.close()
+
+
 @app.route("/api/minar_movil", methods=["POST", "OPTIONS"])
 def api_minar_movil():
     if request.method == "OPTIONS":
@@ -515,36 +569,18 @@ def api_minar_movil():
     with cerrojo_red:
         conn = conectar_db()
         try:
-            ult = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 1").fetchone()
-            if not ult:
-                return {"error": "Cadena vacia"}, 400
-            nuevo_idx = int(ult["indice"]) + 1
-            hash_ant = str(ult["hash"])
-            rec_base = calcular_recompensa_base(nuevo_idx)
-            rec_movil = (rec_base * Decimal("0.40")).quantize(Decimal("0.00000001"))
-            rec_str = fmt_dun(rec_movil)
-            suministro = suministro_total_dec(conn)
-            if suministro + rec_movil > MAX_SUMINISTRO_DUN:
-                return {"error": "Suministro maximo alcanzado"}, 400
-            h_real = hashlib.sha256(f"{nuevo_idx}{minero}MOVIL{rec_str}{hash_ant}{nonce}".encode()).hexdigest()
-            if h_real != h_cliente or not h_real.startswith("00"):
-                return {"error": "Hash PoW movil no valido"}, 400
-            if str(datos.get("audit_hash", "")) != hash_ant:
-                return {"error": "Prueba de servicio invalida"}, 400
+            ip_real = request.headers.get("CF-Connecting-IP") or request.remote_addr
+            if (time.time() - ultimo_minado_movil.get(ip_real, 0)) < 15.0:
+                return {"error": "Cooldown de red movil activo (15s)"}, 429
             ult_movil = conn.execute("SELECT timestamp FROM bloques WHERE carril = 'MOVIL' AND minero = ? ORDER BY indice DESC LIMIT 1", (minero,)).fetchone()
             if ult_movil and (time.time() - float(ult_movil["timestamp"])) < 15.0:
                 return {"error": "Cooldown carril movil activo (15s)"}, 429
-            ts_ahora = time.time()
-            if ts_ahora <= float(ult["timestamp"]):
-                ts_ahora = float(ult["timestamp"]) + 0.01
-            conn.execute(
-                "INSERT INTO bloques (indice, timestamp, minero, carril, recompensa, comisiones_dun, dificultad, hash_anterior, nonce, hash) VALUES (?, ?, ?, ?, ?, '0', ?, ?, ?, ?)",
-                (nuevo_idx, ts_ahora, minero, "MOVIL", rec_str, 32, hash_ant, nonce, h_real)
-            )
+            res, err = sellar_bloque_consenso(conn, minero, "MOVIL", nonce, hash_cliente=h_cliente, audit_hash=datos.get("audit_hash", ""))
+            if err:
+                return {"error": err}, 409
+            ultimo_minado_movil[ip_real] = time.time()
             conn.commit()
-            return {"ok": True, "indice": nuevo_idx, "recompensa": rec_str, "hash": h_real}
-        except Exception:
-            return {"error": "Conflicto de bloque"}, 409
+            return {"ok": True, "indice": res["indice"], "recompensa": res["recompensa"], "hash": res["hash"]}
         finally:
             conn.close()
 
@@ -586,12 +622,18 @@ def api_transmitir_tx():
         sig_hex = firma_pq.split(":", 1)[1]
         if len(sig_hex) < 64:
             return {"error": "Firma invalida"}, 400
+        if len(firma_pq) < 512 and sig_hex != hashlib.sha256(f"{pub_hex}:{tx_hash}".encode()).hexdigest():
+            return {"error": "Firma criptografica movil invalida"}, 400
+        if len(firma_pq) < 512 and sig_hex != hashlib.sha256(f"{pub_hex}:{tx_hash}".encode()).hexdigest():
+            return {"error": "Firma criptografica movil invalida"}, 400
     except Exception:
         return {"error": "Hexadecimal invalido"}, 400
 
     with cerrojo_red:
         conn = conectar_db()
         try:
+            if conn.execute("SELECT COUNT(*) FROM transacciones WHERE de = ? AND bloque_indice = -1", (de_dir,)).fetchone()[0] >= 10:
+                return {"error": "Maximo 10 transacciones pendientes en Mempool"}, 429
             if (monto_dec + fee_dec) > obtener_saldo_dec(conn, de_dir):
                 return {"error": "Saldo insuficiente"}, 400
             conn.execute("INSERT INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (-1, ?, ?, ?, ?, ?, ?)",
