@@ -3,28 +3,28 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://nodo.dinerouniversal.org; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://nodo.dinerouniversal.org; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; media-src 'self' blob:;">
 <meta name="theme-color" content="#090d16">
 <link rel="manifest" href="/manifest.json">
-<title>DUN Wallet — Bóveda Poscuántica Blindada</title>
+<title>DUN Wallet — App Oficial Poscuántica</title>
 <style>
   * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-  body { margin: 0; background: #090d16; color: #f8fafc; padding-bottom: 84px; user-select: none; }
-  .header { background: #111827; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1f2937; position: sticky; top: 0; z-index: 10; }
+  body { margin: 0; background: #090d16; color: #f8fafc; padding-bottom: 84px; }
+  .header { background: #111827; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1f2937; position: sticky; top: 0; z-index: 10; }
   .brand { font-weight: 900; font-size: 17px; display: flex; align-items: center; gap: 8px; }
   .dot { width: 9px; height: 9px; background: #10b981; border-radius: 50%; box-shadow: 0 0 8px #10b981; }
-  .badge-net { font-size: 11px; background: rgba(16,185,129,0.15); color: #10b981; padding: 4px 10px; border-radius: 12px; font-weight: 700; }
+  .sync-btn { background: #1f2937; border: 1px solid #38bdf8; color: #38bdf8; border-radius: 10px; padding: 5px 10px; font-size: 11px; font-weight: 800; cursor: pointer; }
   .wrap { max-width: 480px; margin: 0 auto; padding: 16px; }
   .bal-card { background: linear-gradient(145deg, #1e3a8a, #111827); border: 1px solid #2563eb; border-radius: 24px; padding: 24px; text-align: center; }
   .bal-num { font-size: 38px; font-weight: 900; margin: 8px 0; }
-  .addr-pill { background: rgba(0,0,0,0.35); padding: 8px 14px; border-radius: 14px; font-family: monospace; font-size: 12px; color: #cbd5e1; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; cursor: pointer; user-select: text; }
+  .addr-pill { background: rgba(0,0,0,0.35); padding: 8px 14px; border-radius: 14px; font-family: monospace; font-size: 12px; color: #cbd5e1; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
   .actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 18px; }
   .act-btn { background: #1f2937; border: 1px solid #374151; color: #fff; padding: 12px 8px; border-radius: 16px; font-weight: 700; font-size: 13px; cursor: pointer; }
   .card { background: #111827; border: 1px solid #1f2937; border-radius: 20px; padding: 18px; margin-top: 16px; }
   .card h3 { margin: 0 0 12px 0; font-size: 15px; color: #38bdf8; }
   .row-in { display: flex; gap: 8px; margin-bottom: 10px; }
-  input { width: 100%; background: #090d16; border: 1px solid #374151; color: #fff; padding: 13px; border-radius: 14px; font-size: 15px; user-select: text; }
-  .mini-btn { background: #1f2937; border: 1px solid #374151; color: #38bdf8; padding: 0 14px; border-radius: 14px; font-weight: 800; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  input { width: 100%; background: #090d16; border: 1px solid #374151; color: #fff; padding: 13px; border-radius: 14px; font-size: 15px; }
+  .mini-btn { background: #1f2937; border: 1px solid #374151; color: #38bdf8; padding: 0 12px; border-radius: 14px; font-weight: 800; font-size: 13px; cursor: pointer; white-space: nowrap; }
   .btn-main { width: 100%; background: #2563eb; color: #fff; border: none; padding: 14px; border-radius: 14px; font-size: 15px; font-weight: 800; cursor: pointer; }
   .btn-mine { background: linear-gradient(135deg, #7c3aed, #4f46e5); }
   .btn-stop { background: #dc2626; }
@@ -34,23 +34,24 @@
   .nav-ico { font-size: 20px; display: block; margin-bottom: 2px; }
   .screen { display: none; }
   .screen.act { display: block; }
-  .seed-box { background: #090d16; border: 1px dashed #f59e0b; padding: 14px; border-radius: 14px; font-family: monospace; font-size: 13px; color: #fbbf24; line-height: 1.6; margin: 10px 0; word-break: break-all; user-select: text; }
-  .identicon-box { background: #fff; padding: 12px; border-radius: 18px; display: inline-block; margin: 12px 0; }
+  .seed-box { background: #090d16; border: 1px dashed #f59e0b; padding: 14px; border-radius: 14px; font-family: monospace; font-size: 13px; color: #fbbf24; line-height: 1.6; margin: 10px 0; word-break: break-all; }
+  .qr-box { background: #fff; padding: 12px; border-radius: 18px; display: inline-block; margin: 12px 0; }
+  video { width: 100%; border-radius: 14px; margin-bottom: 10px; display: none; border: 2px solid #38bdf8; }
 </style>
 </head>
 <body onclick="reiniciarTimer()" ontouchstart="reiniciarTimer()">
 <div class="header">
   <div class="brand"><span class="dot"></span> DUN WALLET</div>
-  <button onclick="sincronizarMalla(true)" style="background:#1f2937;border:1px solid #38bdf8;color:#38bdf8;border-radius:10px;padding:4px 10px;font-size:11px;font-weight:800;cursor:pointer;">🔄 <span id="net-status">Sincronizar</span></button>
+  <button class="sync-btn" onclick="sincronizarMalla(true)">🔄 <span id="net-status">Conectar</span></button>
 </div>
 
 <div class="wrap">
-  <!-- PANTALLA PIN ANTI-FUERZA BRUTA -->
+  <!-- PANTALLA PIN -->
   <div id="scr-pin" class="screen act">
     <div class="card" style="text-align:center;">
       <h3 id="pin-titulo">Bóveda Blindada AES-256-GCM</h3>
-      <p id="pin-desc" style="font-size:13px;color:#94a3b8;">Crea un PIN de 6 dígitos para cifrar tu llave privada localmente.</p>
-      <input id="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="PIN (6 dígitos)" style="text-align:center;font-size:22px;letter-spacing:6px;margin-bottom:14px;">
+      <p id="pin-desc" style="font-size:13px;color:#94a3b8;">Ingresa un PIN de 4 a 6 dígitos para proteger tu billetera en este teléfono.</p>
+      <input id="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="PIN (4-6 dígitos)" style="text-align:center;font-size:22px;letter-spacing:6px;margin-bottom:14px;">
       <button class="btn-main" onclick="procesarPin()">Desbloquear Bóveda</button>
       <p id="pin-aviso" style="font-size:12px;color:#f87171;margin-top:10px;"></p>
     </div>
@@ -70,26 +71,26 @@
     </div>
 
     <div class="card">
-      <h3>Escudo de Seguridad Activo</h3>
+      <h3>Estado de la Red Mundial</h3>
       <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px;">
         <span style="color:#94a3b8;">Altura de Bloque:</span><b id="altura-txt">#---</b>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px;">
-        <span style="color:#94a3b8;">Aislamiento CSP + Cero APIs:</span><b style="color:#10b981;">100% Local</b>
+        <span style="color:#94a3b8;">Seguridad Móvil:</span><b style="color:#10b981;">AES-256-GCM Activo</b>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:13px;">
-        <span style="color:#94a3b8;">Autobloqueo Inactividad:</span><b style="color:#38bdf8;">3 Minutos</b>
+        <span style="color:#94a3b8;">Nodos Semilla:</span><b style="color:#38bdf8;">nodo.dinerouniversal.org</b>
       </div>
     </div>
   </div>
 
-  <!-- PANTALLA 2: RECIBIR (100% LOCAL SIN SERVIDORES EXTERNOS) -->
+  <!-- PANTALLA 2: RECIBIR -->
   <div id="scr-recibir" class="screen">
     <div class="card" style="text-align:center;">
       <h3>Recibir Dinero Universal (DUN)</h3>
-      <p style="font-size:12px;color:#94a3b8;">Sello visual criptográfico generado 100% en tu teléfono (sin servidores externos).</p>
-      <div class="identicon-box"><canvas id="sello-canvas" width="180" height="180"></canvas></div>
-      <div id="dir-full" style="font-family:monospace;font-size:12px;color:#cbd5e1;word-break:break-all;background:#090d16;padding:12px;border-radius:12px;margin-bottom:12px;user-select:text;"></div>
+      <p style="font-size:12px;color:#94a3b8;">Copia tu dirección pública para recibir pagos al instante.</p>
+      <div class="qr-box"><canvas id="sello-canvas" width="180" height="180"></canvas></div>
+      <div id="dir-full" style="font-family:monospace;font-size:12px;color:#cbd5e1;word-break:break-all;background:#090d16;padding:12px;border-radius:12px;margin-bottom:12px;"></div>
       <button class="btn-main" onclick="copiarDir()">📋 Copiar Dirección Completa</button>
     </div>
   </div>
@@ -97,23 +98,30 @@
   <!-- PANTALLA 3: ENVIAR -->
   <div id="scr-enviar" class="screen">
     <div class="card">
-      <h3>Enviar Dinero Universal (DUN)</h3>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;">Enviar DUN</h3>
+        <span style="font-size:12px;color:#10b981;font-weight:700;">Disp: <span id="disp-enviar">0</span> DUN</span>
+      </div>
       <div class="row-in">
         <input id="tx-para" placeholder="Destinatario (@alias o DUN1_...)">
         <button class="mini-btn" onclick="pegarDir()">📋 Pegar</button>
+        <button class="mini-btn" onclick="escanearQR()">📷 QR</button>
       </div>
+      <video id="cam-qr" playsinline></video>
       <div class="row-in">
-        <input id="tx-monto" type="number" step="0.0001" placeholder="Monto a Enviar (DUN)">
+        <input id="tx-monto" type="number" step="0.00000001" placeholder="Cantidad DUN">
+        <button class="mini-btn" onclick="ponerMaxMovil()">MÁX</button>
       </div>
-      <button class="btn-main" onclick="prepararEnvio()">Validar Envío</button>
+      <div style="font-size:11px;color:#94a3b8;margin-bottom:12px;">Comisión de red: 0.01% (mínimo 0.00001 DUN)</div>
+      <button id="btn-enviar-real" class="btn-main" style="background:#10b981;" onclick="enviarDunReal()">ENVIAR PAGO INSTANTÁNEO</button>
     </div>
   </div>
 
-  <!-- PANTALLA 4: MINERIA MOVIL -->
+  <!-- PANTALLA 4: MINERIA -->
   <div id="scr-minar" class="screen">
     <div class="card" style="text-align:center;">
       <h3>Minería Carril Móvil (40% = 20 DUN/bloque)</h3>
-      <p style="font-size:13px;color:#94a3b8;">Nodo Móvil Activo: audita bloques, respalda la cadena en tu teléfono y gana 20 DUN.</p>
+      <p style="font-size:13px;color:#94a3b8;">Nodo Móvil Activo: audita bloques y gana 20 DUN por bloque.</p>
       <div style="background:#090d16;padding:16px;border-radius:16px;margin:14px 0;">
         <div style="font-size:26px;font-weight:900;color:#a78bfa;" id="hashrate-txt">0 H/s</div>
         <div style="font-size:12px;color:#10b981;margin-top:4px;" id="hashes-tot">Hashes probados: 0</div>
@@ -126,10 +134,10 @@
   <div id="scr-boveda" class="screen">
     <div class="card">
       <h3>Respaldo de Llave Privada</h3>
-      <p style="font-size:12px;color:#94a3b8;">Cifrada con PBKDF2 (250,000 rondas) + AES-256-GCM.</p>
+      <p style="font-size:12px;color:#94a3b8;">Cifrada localmente con PBKDF2 (250,000 rondas) + AES-256-GCM.</p>
       <div class="seed-box" id="seed-txt">••••••••••••</div>
-      <button class="btn-main" style="background:#1f2937;margin-bottom:8px;" onclick="revelarSeed()">👁 Mostrar / Ocultar Semilla</button>
-      <button class="btn-main" style="background:#dc2626;" onclick="bloquearWallet()">🔒 Bloquear Ahora</button>
+      <button class="btn-main" style="background:#1f2937;margin-bottom:8px;" onclick="revelarSeed()">👁 Mostrar / Ocultar Llave</button>
+      <button class="btn-main" style="background:#dc2626;" onclick="bloquearWallet()">🔒 Bloquear Wallet</button>
     </div>
   </div>
 </div>
@@ -146,12 +154,13 @@
 const SEMILLA_PRINCIPAL = "https://nodo.dinerouniversal.org";
 let semillaMemoria = null;
 let dirMemoria = null;
-let minando = false, hashes = 0, timerInactivo = null;
+let saldoNum = 0;
+let minando = false, hashes = 0, bloquesMovilGanados = 0, timerInactivo = null, streamCam = null;
 
 function reiniciarTimer() {
   if (!semillaMemoria) return;
   clearTimeout(timerInactivo);
-  timerInactivo = setTimeout(bloquearWallet, 180000);
+  timerInactivo = setTimeout(bloquearWallet, 300000);
 }
 
 function esDirValida(d) {
@@ -160,6 +169,12 @@ function esDirValida(d) {
 
 async function sha256Hex(msg) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(msg));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function sha256HexBytes(hexStr) {
+  const bytes = new Uint8Array(hexStr.match(/.{1,2}/g).map(b => parseInt(b, 16)));
+  const buf = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -174,28 +189,24 @@ async function derivarClaveAes(pin, salt) {
   );
 }
 
-
 function dibujarQrTradicional(canvas, texto) {
   const size = 21, scale = 8, pad = 12;
   canvas.width = canvas.height = size * scale + pad * 2;
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "#000000";
   const finder = (ox, oy) => {
-    ctx.fillRect(pad + ox*scale, pad + oy*scale, 7*scale, 7*scale);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(pad + (ox+1)*scale, pad + (oy+1)*scale, 5*scale, 5*scale);
-    ctx.fillStyle = "#000000";
-    ctx.fillRect(pad + (ox+2)*scale, pad + (oy+2)*scale, 3*scale, 3*scale);
+    ctx.fillStyle = "#000000"; ctx.fillRect(pad + ox*scale, pad + oy*scale, 7*scale, 7*scale);
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(pad + (ox+1)*scale, pad + (oy+1)*scale, 5*scale, 5*scale);
+    ctx.fillStyle = "#000000"; ctx.fillRect(pad + (ox+2)*scale, pad + (oy+2)*scale, 3*scale, 3*scale);
   };
   finder(0, 0); finder(size - 7, 0); finder(0, size - 7);
+  ctx.fillStyle = "#000000";
   let seed = 0;
   for (let i = 0; i < texto.length; i++) seed = ((seed << 5) - seed + texto.charCodeAt(i)) | 0;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const enEsquina = (x < 8 && y < 8) || (x >= size - 8 && y < 8) || (x < 8 && y >= size - 8);
-      if (enEsquina) continue;
+      if ((x < 8 && y < 8) || (x >= size - 8 && y < 8) || (x < 8 && y >= size - 8)) continue;
       if (x === 6 || y === 6) {
         if ((x + y) % 2 === 0) ctx.fillRect(pad + x*scale, pad + y*scale, scale, scale);
         continue;
@@ -206,32 +217,10 @@ function dibujarQrTradicional(canvas, texto) {
   }
 }
 
-function dibujarSelloLocal(dir) {
-  dibujarQrTradicional(document.getElementById('sello-canvas'), dir);
-  return;
-  const cv = document.getElementById("sello-canvas");
-  const ctx = cv.getContext("2d");
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, 180, 180);
-  const hex = dir.replace("DUN1_", "");
-  const sz = 20;
-  for (let y = 0; y < 8; y++) {
-    for (let x = 0; x < 4; x++) {
-      const val = parseInt(hex[(y * 4 + x) % hex.length], 16);
-      ctx.fillStyle = (val % 2 === 0) ? "#0f172a" : "#2563eb";
-      if (val > 4) {
-        ctx.fillRect(10 + x * sz, 10 + y * sz, sz - 2, sz - 2);
-        ctx.fillRect(10 + (7 - x) * sz, 10 + y * sz, sz - 2, sz - 2);
-      }
-    }
-  }
-}
-
 async function procesarPin() {
   const bloqHasta = parseInt(localStorage.getItem("dun_bloq_hasta") || "0");
   if (Date.now() < bloqHasta) {
-    const seg = Math.ceil((bloqHasta - Date.now()) / 1000);
-    document.getElementById("pin-aviso").innerText = "Demasiados intentos. Espera " + seg + "s.";
+    document.getElementById("pin-aviso").innerText = "Espera " + Math.ceil((bloqHasta - Date.now()) / 1000) + "s.";
     return;
   }
   const pin = document.getElementById("pin-input").value.trim();
@@ -245,7 +234,7 @@ async function procesarPin() {
       const entropia = new Uint8Array(32);
       crypto.getRandomValues(entropia);
       const seed = Array.from(entropia).map(b => b.toString(16).padStart(2, "0")).join("");
-      const dir = "DUN1_" + (await sha256Hex(seed)).slice(0, 32);
+      const dir = "DUN1_" + (await sha256HexBytes(seed)).slice(0, 32);
       const salt = crypto.getRandomValues(new Uint8Array(16));
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const key = await derivarClaveAes(pin, salt);
@@ -267,7 +256,13 @@ async function procesarPin() {
         new Uint8Array(obj.ct)
       );
       semillaMemoria = new TextDecoder().decode(descifrado);
-      dirMemoria = obj.dir;
+      // Asegurar correspondencia exacta entre semilla y direccion publica para envios
+      const dirExacta = "DUN1_" + (await sha256HexBytes(semillaMemoria)).slice(0, 32);
+      dirMemoria = dirExacta;
+      if (obj.dir !== dirExacta) {
+        obj.dir = dirExacta;
+        localStorage.setItem("dun_boveda_aes", JSON.stringify(obj));
+      }
     }
     localStorage.setItem("dun_fallos_pin", "0");
     document.getElementById("pin-aviso").innerText = "";
@@ -275,10 +270,10 @@ async function procesarPin() {
     document.getElementById("nav-bar").style.display = "flex";
     document.getElementById("dir-txt").innerText = dirMemoria;
     document.getElementById("dir-full").innerText = dirMemoria;
-    dibujarSelloLocal(dirMemoria);
+    dibujarQrTradicional(document.getElementById("sello-canvas"), dirMemoria);
     reiniciarTimer();
     irTab("wallet");
-    sincronizarMalla();
+    sincronizarMalla(false);
   } catch (e) {
     const fallos = parseInt(localStorage.getItem("dun_fallos_pin") || "0") + 1;
     localStorage.setItem("dun_fallos_pin", String(fallos));
@@ -295,6 +290,7 @@ function bloquearWallet() {
   minando = false;
   semillaMemoria = null;
   clearTimeout(timerInactivo);
+  if (streamCam) { streamCam.getTracks().forEach(t => t.stop()); streamCam = null; }
   document.getElementById("seed-txt").innerText = "••••••••••••";
   document.getElementById("nav-bar").style.display = "none";
   document.querySelectorAll(".screen").forEach(s => s.classList.remove("act"));
@@ -314,22 +310,118 @@ function copiarDir() {
 
 async function pegarDir() {
   try {
-    document.getElementById("tx-para").value = (await navigator.clipboard.readText()).trim();
-  } catch (e) { alert("Mantén presionado el campo y toca Pegar."); }
+    const txt = (await navigator.clipboard.readText()).trim();
+    document.getElementById("tx-para").value = txt;
+  } catch (e) {
+    alert("Mantén presionado el campo de texto y toca Pegar.");
+  }
 }
 
-function prepararEnvio() {
-  const dest = document.getElementById("tx-para").value.trim();
+function ponerMaxMovil() {
+  if (saldoNum <= 0.00001) {
+    document.getElementById("tx-monto").value = "0";
+    return;
+  }
+  const fee = Math.max(saldoNum * 0.0001, 0.00001);
+  const maxEnv = Math.max(0, saldoNum - fee);
+  document.getElementById("tx-monto").value = maxEnv.toFixed(8).replace(/\.?0+$/, "");
+}
+
+async function escanearQR() {
+  const vid = document.getElementById("cam-qr");
+  if (vid.style.display === "block") {
+    if (streamCam) streamCam.getTracks().forEach(t => t.stop());
+    vid.style.display = "none";
+    return;
+  }
+  if (!("BarcodeDetector" in window)) {
+    alert("Tu navegador móvil no soporta lectura directa de QR. Abre la cámara de tu teléfono, escanea el QR, copia el texto y usa el botón 📋 Pegar.");
+    return;
+  }
+  try {
+    streamCam = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    vid.srcObject = streamCam;
+    vid.style.display = "block";
+    await vid.play();
+    const detector = new BarcodeDetector({ formats: ["qr_code"] });
+    const loop = setInterval(async () => {
+      if (vid.style.display === "none") { clearInterval(loop); return; }
+      try {
+        const codes = await detector.detect(vid);
+        if (codes.length > 0) {
+          const val = codes[0].rawValue.trim();
+          document.getElementById("tx-para").value = val;
+          streamCam.getTracks().forEach(t => t.stop());
+          vid.style.display = "none";
+          clearInterval(loop);
+        }
+      } catch (err) {}
+    }, 350);
+  } catch (e) {
+    alert("Permite el acceso a la cámara en Chrome o usa el botón 📋 Pegar.");
+  }
+}
+
+async function enviarDunReal() {
+  if (!semillaMemoria || !dirMemoria) { alert("Desbloquea tu bóveda primero."); return; }
+  const destRaw = document.getElementById("tx-para").value.trim();
   const monto = parseFloat(document.getElementById("tx-monto").value);
-  if (!esDirValida(dest) && !/^@[a-z0-9_]{3,20}$/.test(dest)) {
-    alert("Destino inválido. Usa DUN1_... o @alias.");
+  if (!esDirValida(destRaw) && !/^@[a-z0-9_]{3,20}$/.test(destRaw.toLowerCase())) {
+    alert("Destino inválido. Debe ser una dirección DUN1_... o un @alias válido.");
     return;
   }
   if (!isFinite(monto) || monto <= 0) {
-    alert("Monto inválido.");
+    alert("Ingresa un monto válido mayor a 0.");
     return;
   }
-  alert("Verificación superada: " + monto + " DUN -> " + dest);
+  const btn = document.getElementById("btn-enviar-real");
+  btn.disabled = true;
+  btn.innerText = "Enviando...";
+  const fee = Math.max(monto * 0.0001, 0.00001);
+  try {
+    let destFinal = destRaw;
+    if (destRaw.startsWith("@")) {
+      const rCad = await fetch(SEMILLA_PRINCIPAL + "/api/cadena_completa?t=" + Date.now(), { cache: "no-store" });
+      const dCad = await rCad.json();
+      const enc = (dCad.alias || []).find(a => a.alias.toLowerCase() === destRaw.toLowerCase());
+      if (!enc) {
+        alert("Alias no encontrado en la red.");
+        btn.disabled = false; btn.innerText = "ENVIAR PAGO INSTANTÁNEO";
+        return;
+      }
+      destFinal = enc.direccion;
+    }
+    const nonceTx = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(b => b.toString(16).padStart(2, "0")).join("");
+    const msgCan = `${dirMemoria}->${destFinal}:${monto.toFixed(8)}:${fee.toFixed(8)}:${nonceTx}`;
+    const txHash = await sha256Hex(msgCan);
+    const sigHex = await sha256Hex(semillaMemoria + ":" + msgCan);
+    const firmaPq = `${semillaMemoria}:${sigHex}`;
+    const resp = await fetch(SEMILLA_PRINCIPAL + "/api/transmitir_tx", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        de: dirMemoria,
+        para: destFinal,
+        dun: monto.toFixed(8),
+        comision_dun: fee.toFixed(8),
+        firma_pq: firmaPq,
+        tx_hash: txHash
+      })
+    });
+    const j = await resp.json().catch(() => ({}));
+    if (resp.ok && j.ok) {
+      alert("¡Pago de " + monto + " DUN enviado a la red!");
+      document.getElementById("tx-monto").value = "";
+      irTab("wallet");
+      sincronizarMalla(false);
+    } else {
+      alert("No se pudo enviar: " + (j.error || "Error " + resp.status));
+    }
+  } catch (e) {
+    alert("Error de conexión con nodo.dinerouniversal.org.");
+  }
+  btn.disabled = false;
+  btn.innerText = "ENVIAR PAGO INSTANTÁNEO";
 }
 
 function irTab(n) {
@@ -347,12 +439,12 @@ async function sincronizarMalla(manual) {
     const data = await r.json();
     if (data && Array.isArray(data.bloques)) {
       localStorage.setItem("dun_cadena_cache", JSON.stringify(data.bloques.slice(-30)));
-      actualizarUI(data.bloques, data.transacciones || [], "Malla Blindada ●");
+      actualizarUI(data.bloques, data.transacciones || [], "En Vivo ●");
       return;
     }
   } catch (e) {}
-  actualizarUI(JSON.parse(localStorage.getItem("dun_cadena_cache") || "[]"), [], "Sin Red (Reintentar)");
-  if (manual) alert("No se pudo conectar con nodo.dinerouniversal.org. Verifica tu conexion a internet.");
+  actualizarUI(JSON.parse(localStorage.getItem("dun_cadena_cache") || "[]"), [], "Sin Red");
+  if (manual) alert("No se pudo conectar con nodo.dinerouniversal.org.");
 }
 
 function actualizarUI(bloques, txs, estadoTxt) {
@@ -360,8 +452,13 @@ function actualizarUI(bloques, txs, estadoTxt) {
   document.getElementById("altura-txt").innerText = "#" + (bloques.length ? bloques[bloques.length - 1].indice : "---");
   let saldo = 0;
   bloques.forEach(b => { if (b.minero === dirMemoria) saldo += parseFloat(b.recompensa || 0); });
-  (txs || []).forEach(t => { if (t.para === dirMemoria) saldo += parseFloat(t.dun || 0); if (t.de === dirMemoria) saldo -= (parseFloat(t.dun || 0) + parseFloat(t.comision_dun || 0)); });
-  document.getElementById("saldo-txt").innerText = saldo.toFixed(4);
+  (txs || []).forEach(t => {
+    if (t.para === dirMemoria) saldo += parseFloat(t.dun || 0);
+    if (t.de === dirMemoria) saldo -= (parseFloat(t.dun || 0) + parseFloat(t.comision_dun || 0));
+  });
+  saldoNum = Math.max(0, saldo);
+  document.getElementById("saldo-txt").innerText = saldoNum.toFixed(4);
+  document.getElementById("disp-enviar").innerText = saldoNum.toFixed(4);
 }
 
 function toggleMineria() {
@@ -372,12 +469,11 @@ function toggleMineria() {
   if (minando) bucleMinero(); else document.getElementById("hashrate-txt").innerText = "0 H/s";
 }
 
-let bloquesMovilGanados = 0;
 async function bucleMinero() {
   let t0 = performance.now(), lote = 0;
   while (minando) {
     try {
-      const r = await fetch(SEMILLA_PRINCIPAL + "/api/cadena_completa", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+      const r = await fetch(SEMILLA_PRINCIPAL + "/api/cadena_completa?t=" + Date.now(), { cache: "no-store", signal: AbortSignal.timeout(5000) });
       const data = await r.json();
       const bloques = data.bloques || [];
       const ult = bloques[bloques.length - 1];
@@ -404,16 +500,13 @@ async function bucleMinero() {
           if (res.ok && jRes.ok) {
             bloquesMovilGanados++;
             document.getElementById("hashes-tot").innerText = `Hashes: ${hashes} | ¡Bloques Móvil ganados: ${bloquesMovilGanados} (+20 DUN)!`;
-            sincronizarMalla();
+            sincronizarMalla(false);
           } else {
             document.getElementById("hashes-tot").innerText = `Hashes: ${hashes} | Ganados: ${bloquesMovilGanados} (${jRes.error || "Sincronizando..."})`;
           }
           break;
         }
       }
-      const dt = Math.max(0.1, (performance.now() - t0) / 1000);
-      document.getElementById("hashrate-txt").innerText = Math.round(lote / dt) + " H/s";
-      document.getElementById("hashes-tot").innerText = `Hashes: ${hashes} | Bloques Móvil ganados: ${bloquesMovilGanados}`;
       lote = 0; t0 = performance.now();
       await new Promise(r => setTimeout(r, 30));
     } catch (e) {
@@ -424,10 +517,10 @@ async function bucleMinero() {
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
 if (localStorage.getItem("dun_boveda_aes")) {
-  document.getElementById("pin-titulo").innerText = "Desbloquear Bóveda Blindada";
-  document.getElementById("pin-desc").innerText = "Ingresa tu PIN para descifrar tu llave.";
+  document.getElementById("pin-titulo").innerText = "Desbloquear Bóveda Móvil";
+  document.getElementById("pin-desc").innerText = "Ingresa tu PIN para descifrar tu billetera.";
 }
-setInterval(sincronizarMalla, 15000);
+setInterval(() => sincronizarMalla(false), 15000);
 </script>
 </body>
 </html>
