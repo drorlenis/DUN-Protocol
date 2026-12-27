@@ -348,10 +348,16 @@ async function bucleMinero() {
       const idx = ult ? (ult.indice + 1) : 1;
       const hashAnt = ult ? ult.hash : "0".repeat(64);
       const recStr = "20.00000000";
-      for (let i = 0; i < 400 && minando; i++) {
+      for (let i = 0; i < 3500 && minando; i++) {
         const nonce = String(Math.floor(Math.random() * 1e14));
         const hHex = await sha256Hex(`${idx}${dirMemoria}MOVIL${recStr}${hashAnt}${nonce}`);
         hashes++; lote++;
+        if (i % 250 === 0) {
+          const dt = Math.max(0.1, (performance.now() - t0) / 1000);
+          document.getElementById("hashrate-txt").innerText = Math.round(lote / dt) + " H/s";
+          document.getElementById("hashes-tot").innerText = `Hashes: ${hashes} | Bloques Móvil ganados: ${bloquesMovilGanados}`;
+          await new Promise(r => setTimeout(r, 1));
+        }
         if (hHex.startsWith("000")) {
           const res = await fetch(SEMILLA_PRINCIPAL + "/api/minar_movil", {
             method: "POST",
@@ -360,6 +366,7 @@ async function bucleMinero() {
           });
           if (res.ok) {
             bloquesMovilGanados++;
+            document.getElementById("hashes-tot").innerText = `Hashes: ${hashes} | Bloques Móvil ganados: ${bloquesMovilGanados}`;
             sincronizarMalla();
           }
           break;
