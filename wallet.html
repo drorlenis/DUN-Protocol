@@ -395,7 +395,7 @@ async function enviarDunReal() {
     const nonceTx = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(b => b.toString(16).padStart(2, "0")).join("");
     const msgCan = `${dirMemoria}->${destFinal}:${monto.toFixed(8)}:${fee.toFixed(8)}:${nonceTx}`;
     const txHash = await sha256Hex(msgCan);
-    const sigHex = await sha256Hex(semillaMemoria + ":" + msgCan);
+    const sigHex = await sha256Hex(pubMovil + ":" + txHash);
     const firmaPq = `${semillaMemoria}:${sigHex}`;
     const resp = await fetch(SEMILLA_PRINCIPAL + "/api/transmitir_tx", {
       method: "POST",
@@ -474,13 +474,12 @@ async function bucleMinero() {
   let t0 = performance.now(), lote = 0;
   while (minando) {
     try {
-      const r = await fetch(SEMILLA_PRINCIPAL + "/api/cadena_completa?t=" + Date.now(), { cache: "no-store", signal: AbortSignal.timeout(5000) });
-      const data = await r.json();
-      const bloques = data.bloques || [];
-      const ult = bloques[bloques.length - 1];
-      const idx = ult ? (ult.indice + 1) : 1;
-      const hashAnt = ult ? ult.hash : "0".repeat(64);
-      const recStr = "20";
+      const r = await fetch(SEMILLA_PRINCIPAL + "/api/trabajo_movil?t=" + Date.now(), { cache: "no-store", signal: AbortSignal.timeout(5000) });
+      const trab = await r.json();
+      if (!trab.ok) { await new Promise(r => setTimeout(r, 1000)); continue; }
+      const idx = trab.indice;
+      const hashAnt = trab.hash_anterior;
+      const recStr = trab.recompensa;
       for (let i = 0; i < 3500 && minando; i++) {
         const nonce = String(Math.floor(Math.random() * 1e14));
         const hHex = await sha256Hex(`${idx}${dirMemoria}MOVIL${recStr}${hashAnt}${nonce}`);
