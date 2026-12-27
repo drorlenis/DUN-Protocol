@@ -167,6 +167,21 @@ function esDirValida(d) {
   return /^DUN1_[0-9a-f]{32}$/.test(d);
 }
 
+
+async function obtenerParAsimetrico(seedHex) {
+  let jwkPriv = localStorage.getItem("dun_ecdsa_priv_" + seedHex.slice(0, 16));
+  let jwkPub = localStorage.getItem("dun_ecdsa_pub_" + seedHex.slice(0, 16));
+  if (!jwkPriv || !jwkPub) {
+    const par = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    jwkPriv = JSON.stringify(await crypto.subtle.exportKey("jwk", par.privateKey));
+    const rawPub = await crypto.subtle.exportKey("raw", par.publicKey);
+    jwkPub = Array.from(new Uint8Array(rawPub)).map(b => b.toString(16).padStart(2, "0")).join("");
+    localStorage.setItem("dun_ecdsa_priv_" + seedHex.slice(0, 16), jwkPriv);
+    localStorage.setItem("dun_ecdsa_pub_" + seedHex.slice(0, 16), jwkPub);
+  }
+  const privKey = await crypto.subtle.importKey("jwk", JSON.parse(jwkPriv), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  return { privKey, pubHex: jwkPub };
+}
 async function sha256Hex(msg) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(msg));
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
@@ -234,7 +249,8 @@ async function procesarPin() {
       const entropia = new Uint8Array(32);
       crypto.getRandomValues(entropia);
       const seed = Array.from(entropia).map(b => b.toString(16).padStart(2, "0")).join("");
-      const dir = "DUN1_" + (await sha256HexBytes(seed)).slice(0, 32);
+      const parNuevo = await obtenerParAsimetrico(seed);
+      const dir = "DUN1_" + (await sha256HexBytes(parNuevo.pubHex)).slice(0, 32);
       const salt = crypto.getRandomValues(new Uint8Array(16));
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const key = await derivarClaveAes(pin, salt);
@@ -258,7 +274,7 @@ async function procesarPin() {
       semillaMemoria = new TextDecoder().decode(descifrado);
       // Asegurar correspondencia exacta entre semilla y direccion publica para envios
       const dirV3 = "DUN1_" + (await sha256Hex(semillaMemoria)).slice(0, 32);
-      const dirExacta = (dirV3 === "DUN1_a2c966bf19917b73c9be42064c05eae8") ? dirV3 : ("DUN1_" + (await sha256HexBytes(semillaMemoria)).slice(0, 32));
+      const dirExacta = (dirV3 === "DUN1_a2c966bf19917b73c9be42064c05eae8") ? dirV3 : ("DUN1_" + (await sha256HexBytes((await obtenerParAsimetrico(semillaMemoria)).pubHex)).slice(0, 32));
       dirMemoria = dirExacta;
       if (obj.dir !== dirExacta) {
         obj.dir = dirExacta;
@@ -395,8 +411,16 @@ async function enviarDunReal() {
     const nonceTx = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(b => b.toString(16).padStart(2, "0")).join("");
     const msgCan = `${dirMemoria}->${destFinal}:${monto.toFixed(8)}:${fee.toFixed(8)}:${nonceTx}`;
     const txHash = await sha256Hex(msgCan);
-    const sigHex = await sha256Hex(pubMovil + ":" + txHash);
-    const firmaPq = `${semillaMemoria}:${sigHex}`;
+    let firmaPq = "";
+    if (dirMemoria === "DUN1_a2c966bf19917b73c9be42064c05eae8") {
+      const sigHex = await sha256Hex(semillaMemoria + ":" + txHash);
+      firmaPq = `${semillaMemoria}:${sigHex}`;
+    } else {
+      const parFirm = await obtenerParAsimetrico(semillaMemoria);
+      const sigBuf = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, parFirm.privKey, new TextEncoder().encode(txHash));
+      const sigHex = Array.from(new Uint8Array(sigBuf)).map(b => b.toString(16).padStart(2, "0")).join("");
+      firmaPq = `${parFirm.pubHex}:${sigHex}`;
+    }
     const resp = await fetch(SEMILLA_PRINCIPAL + "/api/transmitir_tx", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
