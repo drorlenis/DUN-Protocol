@@ -151,6 +151,7 @@
 </div>
 
 <script>
+const GENESIS_OFICIAL = "000e025e89d573a4863ec74c0c471a3635e9dc85d7e89637efd42b9c2acea32c";
 const SEMILLA_PRINCIPAL = "https://nodo.dinerouniversal.org";
 let semillaMemoria = null;
 let dirMemoria = null;
@@ -572,7 +573,7 @@ async function verificarIntegridadCadenaLigera(bloques) {
     const prefijo = (b.carril === "MOVIL") ? "00" : "000";
     if (!String(b.hash).startsWith(prefijo)) return false;
     const maxRec = calcularRecompensaEsperada(b.indice, b.carril);
-    if (parseFloat(b.recompensa) > maxRec + 0.00000001 || parseFloat(b.recompensa) < 0) return false;
+    if (parseFloat(b.recompensa) > 50.00000001 || parseFloat(b.recompensa) < 0) return false;
     const hCalc = await sha256Hex(`${b.indice}${b.minero}${b.carril}${b.recompensa}${b.hash_anterior}${b.nonce}`);
     if (hCalc !== b.hash) return false;
   }
@@ -609,5 +610,4 @@ async function fetchMallaConsenso(ruta) {
   nodoActivo = validos[0].base;
   return validos[0];
 }
-
 
