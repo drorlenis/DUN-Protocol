@@ -289,8 +289,8 @@ def sincronizar_con_pares():
                 resp = requests.get(f"{nodo_url}/api/cadena_completa", timeout=8, stream=True)
                 if resp.status_code != 200:
                     continue
-                crudo = resp.raw.read(5 * 1024 * 1024 + 1)
-                if len(crudo) > 5 * 1024 * 1024:
+                crudo = resp.raw.read(50 * 1024 * 1024 + 1)
+                if len(crudo) > 50 * 1024 * 1024:
                     continue
                 paquete = json.loads(crudo.decode("utf-8"))
                 bloques_remotos = paquete.get("bloques", [])
@@ -512,56 +512,41 @@ def api_minar_movil():
     h_cliente = str(datos.get("hash", "")).strip().lower()
     if not es_direccion_valida(minero) or len(nonce) > 64:
         return {"error": "Datos invalidos"}, 400
-    conn = conectar_db()
-    try:
-        ult = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 1").fetchone()
-        if not ult:
-            return {"error": "Cadena vacia"}, 400
-        nuevo_idx = int(ult["indice"]) + 1
-        hash_ant = str(ult["hash"])
-        rec_base = calcular_recompensa_base(nuevo_idx)
-        rec_movil = (rec_base * Decimal("0.40")).quantize(Decimal("0.00000001"))
-        rec_str = fmt_dun(rec_movil)
-        suministro = suministro_total_dec(conn)
-        if suministro + rec_movil > MAX_SUMINISTRO_DUN:
-            return {"error": "Suministro maximo alcanzado"}, 400
-        h_real = hashlib.sha256(f"{nuevo_idx}{minero}MOVIL{rec_str}{hash_ant}{nonce}".encode()).hexdigest()
-        if h_real != h_cliente or not h_real.startswith("00"):
-            return {"error": "Hash PoW movil no valido"}, 400
-        if str(datos.get("audit_hash", "")) != hash_ant:
-            return {"error": "Prueba de servicio invalida"}, 400
-        ult_movil = conn.execute("SELECT timestamp FROM bloques WHERE carril = 'MOVIL' AND minero = ? ORDER BY indice DESC LIMIT 1", (minero,)).fetchone()
-        if ult_movil and (time.time() - float(ult_movil["timestamp"])) < 15.0:
-            return {"error": "Cooldown carril movil activo (15s)"}, 429
-        ts_ahora = time.time()
-        if ts_ahora <= float(ult["timestamp"]):
-            ts_ahora = float(ult["timestamp"]) + 0.01
-        conn.execute(
-            "INSERT INTO bloques (indice, timestamp, minero, carril, recompensa, dificultad, hash_anterior, nonce, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (nuevo_idx, ts_ahora, minero, "MOVIL", rec_str, 32, hash_ant, nonce, h_real)
-        )
-        conn.commit()
-        return {"ok": True, "indice": nuevo_idx, "recompensa": rec_str, "hash": h_real}
-    except Exception as e:
-        return {"error": "Conflicto de bloque"}, 409
-    finally:
-        conn.close()
-
-
-@app.route("/api/cuenta/<direccion>")
-def api_cuenta_ligera(direccion):
-    if not permitir_peticion_api(request.remote_addr, limite_por_min=120):
-        return {"error": "Rate limit"}, 429
-    if not es_direccion_valida(direccion):
-        return {"error": "Direccion invalida"}, 400
-    conn = conectar_db()
-    try:
-        altura = conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
-        saldo = fmt_dun(obtener_saldo_dec(conn, direccion))
-        pend = conn.execute("SELECT COALESCE(SUM(CAST(dun AS REAL)), 0) FROM transacciones WHERE para = ? AND bloque_indice = -1", (direccion,)).fetchone()[0]
-    finally:
-        conn.close()
-    return {"ok": True, "altura": altura, "saldo": saldo, "por_confirmar": fmt_dun(pend)}
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            ult = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 1").fetchone()
+            if not ult:
+                return {"error": "Cadena vacia"}, 400
+            nuevo_idx = int(ult["indice"]) + 1
+            hash_ant = str(ult["hash"])
+            rec_base = calcular_recompensa_base(nuevo_idx)
+            rec_movil = (rec_base * Decimal("0.40")).quantize(Decimal("0.00000001"))
+            rec_str = fmt_dun(rec_movil)
+            suministro = suministro_total_dec(conn)
+            if suministro + rec_movil > MAX_SUMINISTRO_DUN:
+                return {"error": "Suministro maximo alcanzado"}, 400
+            h_real = hashlib.sha256(f"{nuevo_idx}{minero}MOVIL{rec_str}{hash_ant}{nonce}".encode()).hexdigest()
+            if h_real != h_cliente or not h_real.startswith("00"):
+                return {"error": "Hash PoW movil no valido"}, 400
+            if str(datos.get("audit_hash", "")) != hash_ant:
+                return {"error": "Prueba de servicio invalida"}, 400
+            ult_movil = conn.execute("SELECT timestamp FROM bloques WHERE carril = 'MOVIL' AND minero = ? ORDER BY indice DESC LIMIT 1", (minero,)).fetchone()
+            if ult_movil and (time.time() - float(ult_movil["timestamp"])) < 15.0:
+                return {"error": "Cooldown carril movil activo (15s)"}, 429
+            ts_ahora = time.time()
+            if ts_ahora <= float(ult["timestamp"]):
+                ts_ahora = float(ult["timestamp"]) + 0.01
+            conn.execute(
+                "INSERT INTO bloques (indice, timestamp, minero, carril, recompensa, comisiones_dun, dificultad, hash_anterior, nonce, hash) VALUES (?, ?, ?, ?, ?, '0', ?, ?, ?, ?)",
+                (nuevo_idx, ts_ahora, minero, "MOVIL", rec_str, 32, hash_ant, nonce, h_real)
+            )
+            conn.commit()
+            return {"ok": True, "indice": nuevo_idx, "recompensa": rec_str, "hash": h_real}
+        except Exception:
+            return {"error": "Conflicto de bloque"}, 409
+        finally:
+            conn.close()
 
 @app.route("/api/estado_red")
 def api_estado_red():
