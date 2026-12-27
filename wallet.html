@@ -46,7 +46,6 @@
 </div>
 
 <div class="wrap">
-  <!-- PANTALLA PIN -->
   <div id="scr-pin" class="screen act">
     <div class="card" style="text-align:center;">
       <h3 id="pin-titulo">Bóveda Blindada AES-256-GCM</h3>
@@ -57,7 +56,6 @@
     </div>
   </div>
 
-  <!-- PANTALLA 1: WALLET -->
   <div id="scr-wallet" class="screen">
     <div class="bal-card">
       <div style="font-size:12px;color:#93c5fd;font-weight:700;">SALDO DISPONIBLE</div>
@@ -76,15 +74,14 @@
         <span style="color:#94a3b8;">Altura de Bloque:</span><b id="altura-txt">#---</b>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px;">
-        <span style="color:#94a3b8;">Seguridad Móvil:</span><b style="color:#10b981;">AES-256-GCM Activo</b>
+        <span style="color:#94a3b8;">Seguridad Móvil:</span><b style="color:#10b981;">ECDSA P-256 + AES-256</b>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:13px;">
-        <span style="color:#94a3b8;">Nodos Semilla:</span><b id="nodo-activo-txt" style="color:#38bdf8;">Malla P2P Descentralizada</b>
+        <span style="color:#94a3b8;">Nodo Activo:</span><b id="nodo-activo-txt" style="color:#38bdf8;">nodo.dinerouniversal.org</b>
       </div>
     </div>
   </div>
 
-  <!-- PANTALLA 2: RECIBIR -->
   <div id="scr-recibir" class="screen">
     <div class="card" style="text-align:center;">
       <h3>Recibir Dinero Universal (DUN)</h3>
@@ -95,7 +92,6 @@
     </div>
   </div>
 
-  <!-- PANTALLA 3: ENVIAR -->
   <div id="scr-enviar" class="screen">
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
@@ -117,20 +113,18 @@
     </div>
   </div>
 
-  <!-- PANTALLA 4: MINERIA -->
   <div id="scr-minar" class="screen">
     <div class="card" style="text-align:center;">
       <h3>Minería Carril Móvil (40% = 20 DUN/bloque)</h3>
       <p style="font-size:13px;color:#94a3b8;">Nodo Móvil Activo: audita bloques y gana 20 DUN por bloque.</p>
       <div style="background:#090d16;padding:16px;border-radius:16px;margin:14px 0;">
         <div style="font-size:26px;font-weight:900;color:#a78bfa;" id="hashrate-txt">0 H/s</div>
-        <div style="font-size:12px;color:#10b981;margin-top:4px;" id="hashes-tot">Hashes probados: 0</div>
+        <div style="font-size:12px;color:#10b981;margin-top:4px;" id="hashes-tot">Listo para minar</div>
       </div>
       <button id="btn-minar" class="btn-main btn-mine" onclick="toggleMineria()">▶ INICIAR MINERÍA MÓVIL</button>
     </div>
   </div>
 
-  <!-- PANTALLA 5: BOVEDA -->
   <div id="scr-boveda" class="screen">
     <div class="card">
       <h3>Respaldo de Llave Privada</h3>
@@ -152,7 +146,11 @@
 
 <script>
 const GENESIS_OFICIAL = "000e025e89d573a4863ec74c0c471a3635e9dc85d7e89637efd42b9c2acea32c";
-const SEMILLA_PRINCIPAL = "https://nodo.dinerouniversal.org";
+const DIR_FUNDADORA = "DUN1_a2c966bf19917b73c9be42064c05eae8";
+const SEMILLAS_BASE = ["https://nodo.dinerouniversal.org"];
+let nodoActivo = SEMILLAS_BASE[0];
+let fallosPares = JSON.parse(localStorage.getItem("dun_fallos_pares") || "{}");
+
 let semillaMemoria = null;
 let dirMemoria = null;
 let saldoNum = 0;
@@ -168,21 +166,39 @@ function esDirValida(d) {
   return /^DUN1_[0-9a-f]{32}$/.test(d);
 }
 
-
-async function obtenerParAsimetrico(seedHex) {
-  let jwkPriv = localStorage.getItem("dun_ecdsa_priv_" + seedHex.slice(0, 16));
-  let jwkPub = localStorage.getItem("dun_ecdsa_pub_" + seedHex.slice(0, 16));
-  if (!jwkPriv || !jwkPub) {
-    const par = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-    jwkPriv = JSON.stringify(await crypto.subtle.exportKey("jwk", par.privateKey));
-    const rawPub = await crypto.subtle.exportKey("raw", par.publicKey);
-    jwkPub = Array.from(new Uint8Array(rawPub)).map(b => b.toString(16).padStart(2, "0")).join("");
-    localStorage.setItem("dun_ecdsa_priv_" + seedHex.slice(0, 16), jwkPriv);
-    localStorage.setItem("dun_ecdsa_pub_" + seedHex.slice(0, 16), jwkPub);
+function esUrlNodoSegura(u) {
+  if (typeof u !== "string" || u.length > 120) return false;
+  try {
+    const parsed = new URL(u.trim());
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host === "localhost" || host.startsWith("127.") || host.startsWith("192.168.") || host.startsWith("10.")) return false;
+    return true;
+  } catch (e) {
+    return false;
   }
-  const privKey = await crypto.subtle.importKey("jwk", JSON.parse(jwkPriv), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
-  return { privKey, pubHex: jwkPub };
 }
+
+function obtenerPoolNodos() {
+  let guardados = [];
+  try { guardados = JSON.parse(localStorage.getItem("dun_pares_seguros") || "[]"); } catch (e) {}
+  const unicos = Array.from(new Set([...SEMILLAS_BASE, ...guardados]))
+    .filter(u => esUrlNodoSegura(u) && (fallosPares[u] || 0) < 3)
+    .slice(0, 16);
+  return unicos.length ? unicos : [...SEMILLAS_BASE];
+}
+
+function registrarEstadoPar(url, exito) {
+  if (exito) {
+    fallosPares[url] = 0;
+    nodoActivo = url;
+  } else if (!SEMILLAS_BASE.includes(url)) {
+    fallosPares[url] = (fallosPares[url] || 0) + 1;
+  }
+  localStorage.setItem("dun_fallos_pares", JSON.stringify(fallosPares));
+}
+
 async function sha256Hex(msg) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(msg));
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
@@ -192,6 +208,23 @@ async function sha256HexBytes(hexStr) {
   const bytes = new Uint8Array(hexStr.match(/.{1,2}/g).map(b => parseInt(b, 16)));
   const buf = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function obtenerParAsimetrico(seedHex) {
+  const kPriv = "dun_ecdsa_priv_" + seedHex.slice(0, 16);
+  const kPub = "dun_ecdsa_pub_" + seedHex.slice(0, 16);
+  let jwkPriv = localStorage.getItem(kPriv);
+  let jwkPub = localStorage.getItem(kPub);
+  if (!jwkPriv || !jwkPub) {
+    const par = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    jwkPriv = JSON.stringify(await crypto.subtle.exportKey("jwk", par.privateKey));
+    const rawPub = await crypto.subtle.exportKey("raw", par.publicKey);
+    jwkPub = Array.from(new Uint8Array(rawPub)).map(b => b.toString(16).padStart(2, "0")).join("");
+    localStorage.setItem(kPriv, jwkPriv);
+    localStorage.setItem(kPub, jwkPub);
+  }
+  const privKey = await crypto.subtle.importKey("jwk", JSON.parse(jwkPriv), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  return { privKey, pubHex: jwkPub };
 }
 
 async function derivarClaveAes(pin, salt) {
@@ -231,6 +264,73 @@ function dibujarQrTradicional(canvas, texto) {
       if (((seed >>> 16) & 1) === 1) ctx.fillRect(pad + x*scale, pad + y*scale, scale, scale);
     }
   }
+}
+
+async function verificarIntegridadCadenaLigera(bloques) {
+  if (!Array.isArray(bloques) || bloques.length === 0) return false;
+  if (bloques[0].indice === 0 && bloques[0].hash !== GENESIS_OFICIAL) return false;
+  const ult = bloques[bloques.length - 1];
+  if (Number(ult.timestamp) > (Date.now() / 1000) + 180) return false;
+  const inicio = Math.max(1, bloques.length - 15);
+  for (let i = inicio; i < bloques.length; i++) {
+    const b = bloques[i], ant = bloques[i - 1];
+    if (b.indice !== ant.indice + 1 || b.hash_anterior !== ant.hash) return false;
+    const prefijo = (b.carril === "MOVIL") ? "00" : "000";
+    if (!String(b.hash).startsWith(prefijo)) return false;
+    if (parseFloat(b.recompensa) > 50.00000001 || parseFloat(b.recompensa) < 0) return false;
+    const hCalc = await sha256Hex(`${b.indice}${b.minero}${b.carril}${b.recompensa}${b.hash_anterior}${b.nonce}`);
+    if (hCalc !== b.hash) return false;
+  }
+  return true;
+}
+
+async function fetchMallaConsenso(ruta) {
+  const candidatos = obtenerPoolNodos().slice(0, 4);
+  const resultados = await Promise.allSettled(candidatos.map(async base => {
+    const r = await fetch(base + ruta + (ruta.includes("?") ? "&" : "?") + "t=" + Date.now(), {
+      cache: "no-store",
+      signal: AbortSignal.timeout(5500)
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const data = await r.json();
+    if (ruta.includes("cadena_completa")) {
+      const ok = await verificarIntegridadCadenaLigera(data.bloques);
+      if (!ok) {
+        registrarEstadoPar(base, false);
+        throw new Error("Cadena invalida");
+      }
+    }
+    registrarEstadoPar(base, true);
+    return { base, data };
+  }));
+  const validos = resultados.filter(r => r.status === "fulfilled").map(r => r.value);
+  if (!validos.length) throw new Error("Sin nodos disponibles");
+  validos.sort((a, b) => {
+    const altA = Array.isArray(a.data.bloques) ? a.data.bloques.length : (a.data.indice || 0);
+    const altB = Array.isArray(b.data.bloques) ? b.data.bloques.length : (b.data.indice || 0);
+    return altB - altA;
+  });
+  nodoActivo = validos[0].base;
+  return validos[0];
+}
+
+async function broadcastMalla(ruta, payloadObj) {
+  const candidatos = obtenerPoolNodos().slice(0, 4);
+  const envios = candidatos.map(async base => {
+    const r = await fetch(base + ruta, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payloadObj),
+      signal: AbortSignal.timeout(6000)
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.ok) {
+      registrarEstadoPar(base, true);
+      return { ok: true, data: j };
+    }
+    throw new Error(j.error || ("Error " + r.status));
+  });
+  return Promise.any(envios);
 }
 
 async function procesarPin() {
@@ -273,12 +373,15 @@ async function procesarPin() {
         new Uint8Array(obj.ct)
       );
       semillaMemoria = new TextDecoder().decode(descifrado);
-      // Asegurar correspondencia exacta entre semilla y direccion publica para envios
       const dirV3 = "DUN1_" + (await sha256Hex(semillaMemoria)).slice(0, 32);
-      const dirExacta = (dirV3 === "DUN1_a2c966bf19917b73c9be42064c05eae8") ? dirV3 : ("DUN1_" + (await sha256HexBytes((await obtenerParAsimetrico(semillaMemoria)).pubHex)).slice(0, 32));
-      dirMemoria = dirExacta;
-      if (obj.dir !== dirExacta) {
-        obj.dir = dirExacta;
+      if (dirV3 === DIR_FUNDADORA) {
+        dirMemoria = dirV3;
+      } else {
+        const parAct = await obtenerParAsimetrico(semillaMemoria);
+        dirMemoria = "DUN1_" + (await sha256HexBytes(parAct.pubHex)).slice(0, 32);
+      }
+      if (obj.dir !== dirMemoria) {
+        obj.dir = dirMemoria;
         localStorage.setItem("dun_boveda_aes", JSON.stringify(obj));
       }
     }
@@ -353,7 +456,7 @@ async function escanearQR() {
     return;
   }
   if (!("BarcodeDetector" in window)) {
-    alert("Tu navegador móvil no soporta lectura directa de QR. Abre la cámara de tu teléfono, escanea el QR, copia el texto y usa el botón 📋 Pegar.");
+    alert("Usa la cámara de tu teléfono para escanear el QR, copia la dirección y toca 📋 Pegar.");
     return;
   }
   try {
@@ -367,8 +470,7 @@ async function escanearQR() {
       try {
         const codes = await detector.detect(vid);
         if (codes.length > 0) {
-          const val = codes[0].rawValue.trim();
-          document.getElementById("tx-para").value = val;
+          document.getElementById("tx-para").value = codes[0].rawValue.trim();
           streamCam.getTracks().forEach(t => t.stop());
           vid.style.display = "none";
           clearInterval(loop);
@@ -376,7 +478,7 @@ async function escanearQR() {
       } catch (err) {}
     }, 350);
   } catch (e) {
-    alert("Permite el acceso a la cámara en Chrome o usa el botón 📋 Pegar.");
+    alert("Permite el acceso a la cámara en Chrome o usa 📋 Pegar.");
   }
 }
 
@@ -412,7 +514,7 @@ async function enviarDunReal() {
     const msgCan = `${dirMemoria}->${destFinal}:${monto.toFixed(8)}:${fee.toFixed(8)}:${nonceTx}`;
     const txHash = await sha256Hex(msgCan);
     let firmaPq = "";
-    if (dirMemoria === "DUN1_a2c966bf19917b73c9be42064c05eae8") {
+    if (dirMemoria === DIR_FUNDADORA) {
       const sigHex = await sha256Hex(semillaMemoria + ":" + txHash);
       firmaPq = `${semillaMemoria}:${sigHex}`;
     } else {
@@ -438,7 +540,7 @@ async function enviarDunReal() {
       alert("No se pudo enviar: " + (resBroadcast.error || "Verifica tu saldo."));
     }
   } catch (e) {
-    alert("Error de conexión con nodo.dinerouniversal.org.");
+    alert("Error de conexión con la red DUN.");
   }
   btn.disabled = false;
   btn.innerText = "ENVIAR PAGO INSTANTÁNEO";
@@ -455,8 +557,8 @@ function irTab(n) {
 async function sincronizarMalla(manual) {
   if (!semillaMemoria) return;
   try {
-    const { base, data } = await fetchMallaConsenso("/api/cadena_completa");
-    if (data && Array.isArray(data.bloques) && await verificarIntegridadCadenaLigera(data.bloques)) {
+    const { data } = await fetchMallaConsenso("/api/cadena_completa");
+    if (data && Array.isArray(data.bloques)) {
       if (Array.isArray(data.pares)) {
         const nuevos = data.pares.filter(esUrlNodoSegura);
         const actuales = obtenerPoolNodos();
@@ -491,7 +593,6 @@ function actualizarUI(bloques, txs, estadoTxt) {
     const guardado = parseFloat(localStorage.getItem("dun_saldo_" + dirMemoria) || "0");
     if (guardado > saldo) saldo = guardado;
   }
-  if (estadoTxt.includes("Malla P2P")) { localStorage.setItem("dun_saldo_" + dirMemoria, String(Math.max(0, saldo))); } else { const g = parseFloat(localStorage.getItem("dun_saldo_" + dirMemoria) || "0"); if (g > saldo) saldo = g; }
   saldoNum = Math.max(0, saldo);
   document.getElementById("saldo-txt").innerText = saldoNum.toFixed(4);
   document.getElementById("disp-enviar").innerText = saldoNum.toFixed(4);
@@ -510,7 +611,7 @@ async function bucleMinero() {
   while (minando) {
     try {
       const { data: trab } = await fetchMallaConsenso("/api/trabajo_movil");
-      if (!trab.ok) { await new Promise(r => setTimeout(r, 1000)); continue; }
+      if (!trab || !trab.ok) { await new Promise(r => setTimeout(r, 1000)); continue; }
       const idx = trab.indice;
       const hashAnt = trab.hash_anterior;
       const recStr = trab.recompensa;
@@ -518,7 +619,7 @@ async function bucleMinero() {
         const nonce = String(Math.floor(Math.random() * 1e14));
         const hHex = await sha256Hex(`${idx}${dirMemoria}MOVIL${recStr}${hashAnt}${nonce}`);
         hashes++; lote++;
-        if (i % 250 === 0) {
+        if (i % 300 === 0) {
           const dt = Math.max(0.1, (performance.now() - t0) / 1000);
           document.getElementById("hashrate-txt").innerText = Math.round(lote / dt) + " H/s";
           document.getElementById("hashes-tot").innerText = `Hashes: ${hashes} | Bloques Móvil ganados: ${bloquesMovilGanados}`;
@@ -553,61 +654,4 @@ if (localStorage.getItem("dun_boveda_aes")) {
 setInterval(() => sincronizarMalla(false), 15000);
 </script>
 </body>
-</html>function calcularRecompensaEsperada(indice, carril) {
-  const halvings = Math.floor(indice / 1051200);
-  if (halvings >= 64) return 0;
-  const base = 50 / Math.pow(2, halvings);
-  const pct = (carril === "MOVIL") ? 0.40 : ((carril === "PC" || carril === "ASIC") ? 0.30 : 0);
-  return Number((base * pct).toFixed(8));
-}
-
-async function verificarIntegridadCadenaLigera(bloques) {
-  if (!Array.isArray(bloques) || bloques.length === 0) return false;
-  if (bloques[0].indice === 0 && bloques[0].hash !== GENESIS_OFICIAL) return false;
-  const ult = bloques[bloques.length - 1];
-  if (Number(ult.timestamp) > (Date.now() / 1000) + 180) return false;
-  const inicio = Math.max(1, bloques.length - 15);
-  for (let i = inicio; i < bloques.length; i++) {
-    const b = bloques[i], ant = bloques[i - 1];
-    if (b.indice !== ant.indice + 1 || b.hash_anterior !== ant.hash) return false;
-    const prefijo = (b.carril === "MOVIL") ? "00" : "000";
-    if (!String(b.hash).startsWith(prefijo)) return false;
-    const maxRec = calcularRecompensaEsperada(b.indice, b.carril);
-    if (parseFloat(b.recompensa) > 50.00000001 || parseFloat(b.recompensa) < 0) return false;
-    const hCalc = await sha256Hex(`${b.indice}${b.minero}${b.carril}${b.recompensa}${b.hash_anterior}${b.nonce}`);
-    if (hCalc !== b.hash) return false;
-  }
-  return true;
-}
-
-async function fetchMallaConsenso(ruta) {
-  const candidatos = obtenerPoolNodos().slice(0, 4);
-  const resultados = await Promise.allSettled(candidatos.map(async base => {
-    const r = await fetch(base + ruta + (ruta.includes("?") ? "&" : "?") + "t=" + Date.now(), {
-      cache: "no-store",
-      signal: AbortSignal.timeout(5500)
-    });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    const data = await r.json();
-    if (ruta.includes("cadena_completa")) {
-      const ok = await verificarIntegridadCadenaLigera(data.bloques);
-      if (!ok) {
-        registrarEstadoPar(base, false);
-        throw new Error("Cadena invalida o manipulada");
-      }
-    }
-    registrarEstadoPar(base, true);
-    return { base, data };
-  }));
-  const validos = resultados.filter(r => r.status === "fulfilled").map(r => r.value);
-  if (!validos.length) throw new Error("Sin nodos validos disponibles");
-  // Quórum de altura maxima: evita ataques de cadena estancada (Stale Chain)
-  validos.sort((a, b) => {
-    const altA = Array.isArray(a.data.bloques) ? a.data.bloques.length : (a.data.indice || 0);
-    const altB = Array.isArray(b.data.bloques) ? b.data.bloques.length : (b.data.indice || 0);
-    return altB - altA;
-  });
-  nodoActivo = validos[0].base;
-  return validos[0];
-}
-
+</html>
