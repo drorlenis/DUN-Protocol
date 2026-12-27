@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://nodo.dinerouniversal.org; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; media-src 'self' blob:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; media-src 'self' blob:;">
 <meta name="theme-color" content="#090d16">
 <link rel="manifest" href="/manifest.json">
 <title>DUN Wallet — App Oficial Poscuántica</title>
@@ -79,7 +79,7 @@
         <span style="color:#94a3b8;">Seguridad Móvil:</span><b style="color:#10b981;">AES-256-GCM Activo</b>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:13px;">
-        <span style="color:#94a3b8;">Nodos Semilla:</span><b style="color:#38bdf8;">nodo.dinerouniversal.org</b>
+        <span style="color:#94a3b8;">Nodos Semilla:</span><b id="nodo-activo-txt" style="color:#38bdf8;">Malla P2P Descentralizada</b>
       </div>
     </div>
   </div>
@@ -398,8 +398,7 @@ async function enviarDunReal() {
   try {
     let destFinal = destRaw;
     if (destRaw.startsWith("@")) {
-      const rCad = await fetch(SEMILLA_PRINCIPAL + "/api/cadena_completa?t=" + Date.now(), { cache: "no-store" });
-      const dCad = await rCad.json();
+      const { data: dCad } = await fetchMallaConsenso("/api/cadena_completa");
       const enc = (dCad.alias || []).find(a => a.alias.toLowerCase() === destRaw.toLowerCase());
       if (!enc) {
         alert("Alias no encontrado en la red.");
@@ -421,26 +420,21 @@ async function enviarDunReal() {
       const sigHex = Array.from(new Uint8Array(sigBuf)).map(b => b.toString(16).padStart(2, "0")).join("");
       firmaPq = `${parFirm.pubHex}:${sigHex}`;
     }
-    const resp = await fetch(SEMILLA_PRINCIPAL + "/api/transmitir_tx", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        de: dirMemoria,
-        para: destFinal,
-        dun: monto.toFixed(8),
-        comision_dun: fee.toFixed(8),
-        firma_pq: firmaPq,
-        tx_hash: txHash
-      })
-    });
-    const j = await resp.json().catch(() => ({}));
-    if (resp.ok && j.ok) {
+    const resBroadcast = await broadcastMalla("/api/transmitir_tx", {
+      de: dirMemoria,
+      para: destFinal,
+      dun: monto.toFixed(8),
+      comision_dun: fee.toFixed(8),
+      firma_pq: firmaPq,
+      tx_hash: txHash
+    }).catch(err => ({ ok: false, error: err.errors ? err.errors[0].message : "Sin nodos disponibles" }));
+    if (resBroadcast && resBroadcast.ok) {
       alert("¡Pago de " + monto + " DUN enviado a la red!");
       document.getElementById("tx-monto").value = "";
       irTab("wallet");
       sincronizarMalla(false);
     } else {
-      alert("No se pudo enviar: " + (j.error || "Error " + resp.status));
+      alert("No se pudo enviar: " + (resBroadcast.error || "Verifica tu saldo."));
     }
   } catch (e) {
     alert("Error de conexión con nodo.dinerouniversal.org.");
@@ -460,11 +454,15 @@ function irTab(n) {
 async function sincronizarMalla(manual) {
   if (!semillaMemoria) return;
   try {
-    const r = await fetch(SEMILLA_PRINCIPAL + "/api/cadena_completa?t=" + Date.now(), { cache: "no-store", signal: AbortSignal.timeout(6000) });
-    const data = await r.json();
-    if (data && Array.isArray(data.bloques)) {
+    const { base, data } = await fetchMallaConsenso("/api/cadena_completa");
+    if (data && Array.isArray(data.bloques) && await verificarIntegridadCadenaLigera(data.bloques)) {
+      if (Array.isArray(data.pares)) {
+        const nuevos = data.pares.filter(esUrlNodoSegura);
+        const actuales = obtenerPoolNodos();
+        localStorage.setItem("dun_pares_seguros", JSON.stringify(Array.from(new Set([...actuales, ...nuevos])).slice(0, 16)));
+      }
       localStorage.setItem("dun_cadena_cache", JSON.stringify(data.bloques.slice(-30)));
-      actualizarUI(data.bloques, data.transacciones || [], "En Vivo ●");
+      actualizarUI(data.bloques, data.transacciones || [], "Malla P2P (" + obtenerPoolNodos().length + ") ●");
       return;
     }
   } catch (e) {}
@@ -474,12 +472,17 @@ async function sincronizarMalla(manual) {
 
 function actualizarUI(bloques, txs, estadoTxt) {
   document.getElementById("net-status").innerText = estadoTxt;
+  const elNodo = document.getElementById("nodo-activo-txt");
+  if (elNodo) elNodo.innerText = nodoActivo.replace("https://", "");
   document.getElementById("altura-txt").innerText = "#" + (bloques.length ? bloques[bloques.length - 1].indice : "---");
   let saldo = 0;
   bloques.forEach(b => { if (b.minero === dirMemoria) saldo += parseFloat(b.recompensa || 0); });
   (txs || []).forEach(t => {
-    if (t.para === dirMemoria) saldo += parseFloat(t.dun || 0);
-    if (t.de === dirMemoria) saldo -= (parseFloat(t.dun || 0) + parseFloat(t.comision_dun || 0));
+    const monto = parseFloat(t.dun || 0);
+    const fee = parseFloat(t.comision_dun || 0);
+    if (!isFinite(monto) || monto <= 0 || !isFinite(fee) || fee < 0) return;
+    if (t.para === dirMemoria && Number(t.bloque_indice) > 0) saldo += monto;
+    if (t.de === dirMemoria) saldo -= (monto + fee);
   });
   saldoNum = Math.max(0, saldo);
   document.getElementById("saldo-txt").innerText = saldoNum.toFixed(4);
@@ -498,8 +501,7 @@ async function bucleMinero() {
   let t0 = performance.now(), lote = 0;
   while (minando) {
     try {
-      const r = await fetch(SEMILLA_PRINCIPAL + "/api/trabajo_movil?t=" + Date.now(), { cache: "no-store", signal: AbortSignal.timeout(5000) });
-      const trab = await r.json();
+      const { data: trab } = await fetchMallaConsenso("/api/trabajo_movil");
       if (!trab.ok) { await new Promise(r => setTimeout(r, 1000)); continue; }
       const idx = trab.indice;
       const hashAnt = trab.hash_anterior;
@@ -515,18 +517,14 @@ async function bucleMinero() {
           await new Promise(r => setTimeout(r, 1));
         }
         if (hHex.startsWith("00")) {
-          const res = await fetch(SEMILLA_PRINCIPAL + "/api/minar_movil", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ minero: dirMemoria, nonce: nonce, hash: hHex, audit_hash: hashAnt })
-          });
-          const jRes = await res.json().catch(() => ({}));
-          if (res.ok && jRes.ok) {
+          const resMin = await broadcastMalla("/api/minar_movil", { minero: dirMemoria, nonce: nonce, hash: hHex, audit_hash: hashAnt })
+            .catch(err => ({ ok: false, error: err.errors ? err.errors[0].message : "Sincronizando..." }));
+          if (resMin && resMin.ok) {
             bloquesMovilGanados++;
             document.getElementById("hashes-tot").innerText = `Hashes: ${hashes} | ¡Bloques Móvil ganados: ${bloquesMovilGanados} (+20 DUN)!`;
             sincronizarMalla(false);
           } else {
-            document.getElementById("hashes-tot").innerText = `Hashes: ${hashes} | Ganados: ${bloquesMovilGanados} (${jRes.error || "Sincronizando..."})`;
+            document.getElementById("hashes-tot").innerText = `Hashes: ${hashes} | Ganados: ${bloquesMovilGanados} (${resMin.error || "Sincronizando..."})`;
           }
           break;
         }
@@ -547,4 +545,62 @@ if (localStorage.getItem("dun_boveda_aes")) {
 setInterval(() => sincronizarMalla(false), 15000);
 </script>
 </body>
-</html>
+</html>function calcularRecompensaEsperada(indice, carril) {
+  const halvings = Math.floor(indice / 1051200);
+  if (halvings >= 64) return 0;
+  const base = 50 / Math.pow(2, halvings);
+  const pct = (carril === "MOVIL") ? 0.40 : ((carril === "PC" || carril === "ASIC") ? 0.30 : 0);
+  return Number((base * pct).toFixed(8));
+}
+
+async function verificarIntegridadCadenaLigera(bloques) {
+  if (!Array.isArray(bloques) || bloques.length === 0) return false;
+  if (bloques[0].indice === 0 && bloques[0].hash !== GENESIS_OFICIAL) return false;
+  const ult = bloques[bloques.length - 1];
+  if (Number(ult.timestamp) > (Date.now() / 1000) + 180) return false;
+  const inicio = Math.max(1, bloques.length - 15);
+  for (let i = inicio; i < bloques.length; i++) {
+    const b = bloques[i], ant = bloques[i - 1];
+    if (b.indice !== ant.indice + 1 || b.hash_anterior !== ant.hash) return false;
+    const prefijo = (b.carril === "MOVIL") ? "00" : "000";
+    if (!String(b.hash).startsWith(prefijo)) return false;
+    const maxRec = calcularRecompensaEsperada(b.indice, b.carril);
+    if (parseFloat(b.recompensa) > maxRec + 0.00000001 || parseFloat(b.recompensa) < 0) return false;
+    const hCalc = await sha256Hex(`${b.indice}${b.minero}${b.carril}${b.recompensa}${b.hash_anterior}${b.nonce}`);
+    if (hCalc !== b.hash) return false;
+  }
+  return true;
+}
+
+async function fetchMallaConsenso(ruta) {
+  const candidatos = obtenerPoolNodos().slice(0, 4);
+  const resultados = await Promise.allSettled(candidatos.map(async base => {
+    const r = await fetch(base + ruta + (ruta.includes("?") ? "&" : "?") + "t=" + Date.now(), {
+      cache: "no-store",
+      signal: AbortSignal.timeout(5500)
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const data = await r.json();
+    if (ruta.includes("cadena_completa")) {
+      const ok = await verificarIntegridadCadenaLigera(data.bloques);
+      if (!ok) {
+        registrarEstadoPar(base, false);
+        throw new Error("Cadena invalida o manipulada");
+      }
+    }
+    registrarEstadoPar(base, true);
+    return { base, data };
+  }));
+  const validos = resultados.filter(r => r.status === "fulfilled").map(r => r.value);
+  if (!validos.length) throw new Error("Sin nodos validos disponibles");
+  // Quórum de altura maxima: evita ataques de cadena estancada (Stale Chain)
+  validos.sort((a, b) => {
+    const altA = Array.isArray(a.data.bloques) ? a.data.bloques.length : (a.data.indice || 0);
+    const altB = Array.isArray(b.data.bloques) ? b.data.bloques.length : (b.data.indice || 0);
+    return altB - altA;
+  });
+  nodoActivo = validos[0].base;
+  return validos[0];
+}
+
+
