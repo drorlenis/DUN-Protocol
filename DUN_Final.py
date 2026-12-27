@@ -1,0 +1,1134 @@
+import base64
+import hashlib
+import html
+import io
+import ipaddress
+import json
+import math
+import os
+import re
+import secrets
+import sqlite3
+import threading
+import time
+import zipfile
+from decimal import Decimal, ROUND_DOWN
+from urllib.parse import urlparse
+import requests
+from cryptography.fernet import Fernet
+from flask import Flask, request, send_file
+from mnemonic import Mnemonic
+from pqcrypto.sign.ml_dsa_65 import keygen, sign, verify
+from waitress import serve
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
+
+ARCHIVO_DB = "cadena_dun.db"
+ARCHIVO_BOVEDA = "boveda_soberana_dun.enc"
+ARCHIVO_PARES = "pares_dun.json"
+
+# Lista abierta de nodos semilla (IPs publicas o direcciones .onion gratuitas de Tor)
+NODOS_SEMILLA_DUN = ["https://fans-nevada-affiliates-valium.trycloudflare.com"]
+HASH_GENESIS_OFICIAL = "000e025e89d573a4863ec74c0c471a3635e9dc85d7e89637efd42b9c2acea32c"
+
+# Reglas monetarias inmutables del protocolo DUN
+MAX_SUMINISTRO_DUN = Decimal("21000000")
+TIEMPO_OBJETIVO_SEG = 120
+INTERVALO_MINIMO_BLOQUE_SEG = 15
+BLOQUES_POR_HALVING = 1051200
+RECOMPENSA_INICIAL = Decimal("50")
+TASA_COMISION = Decimal("0.0001")
+COMISION_MINIMA_DUN = Decimal("0.00001000")
+MINIMO_STAKING_DUN = Decimal("1.00000000")
+COOLDOWN_MOVIL_SEG = 60
+EXPIRACION_ESCROW_SEG = 86400
+CARRILES = {"MOVIL": Decimal("0.40"), "PC": Decimal("0.30"), "ASIC": Decimal("0.30")}
+
+REGEX_DIRECCION = re.compile(r"^DUN1_[a-f0-9]{32}$")
+cerrojo_red = threading.Lock()
+nodos_activos_mundo = {"127.0.0.1": time.time()}
+ultimo_minado_movil = {}
+historial_api_ip = {}
+fallos_boveda = {"intentos": 0, "bloqueado_hasta": 0}
+TOKEN_CSRF = secrets.token_hex(24)
+RETO_ACTUAL = secrets.token_hex(16)
+
+@app.after_request
+def aplicar_cabeceras_seguridad(response):
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Content-Security-Policy"] = "default-src 'self' 'unsafe-inline'; img-src 'self' data:;"
+    return response
+
+def fmt_dun(valor):
+    s = f"{Decimal(str(valor)).quantize(Decimal('0.00000001'), rounding=ROUND_DOWN):f}"
+    return s.rstrip("0").rstrip(".") if "." in s else s
+
+def es_direccion_valida(direccion):
+    return bool(REGEX_DIRECCION.match(str(direccion)))
+
+def validar_decimal_seguro(valor_str):
+    try:
+        d = Decimal(str(valor_str).strip())
+        if not d.is_finite() or d <= 0:
+            return None
+        return d.quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
+    except Exception:
+        return None
+
+def calcular_comision_ultra_baja(monto_dec):
+    fee = (monto_dec * TASA_COMISION).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
+    return max(fee, COMISION_MINIMA_DUN)
+
+def calcular_recompensa_base(altura):
+    halvings = altura // BLOQUES_POR_HALVING
+    if halvings >= 64:
+        return Decimal("0")
+    rec = (RECOMPENSA_INICIAL / (Decimal(2) ** halvings)).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
+    return rec if rec >= Decimal("0.00000001") else Decimal("0")
+
+def es_par_seguro(url_par):
+    try:
+        u = urlparse(url_par)
+        if u.scheme not in ("http", "https") or not u.hostname:
+            return False
+        host = u.hostname.lower()
+        if host in ("localhost", "0.0.0.0") or host.endswith(".local"):
+            return False
+        if host.endswith(".onion"):
+            return True
+        ip = ipaddress.ip_address(host)
+        return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast)
+    except ValueError:
+        return "." in url_par and len(url_par) < 120
+
+def cargar_pares():
+    pares = set(NODOS_SEMILLA_DUN)
+    if os.path.exists(ARCHIVO_PARES):
+        try:
+            with open(ARCHIVO_PARES, "r") as f:
+                for p in json.load(f):
+                    if p and es_par_seguro(p):
+                        pares.add(p.rstrip("/"))
+        except Exception:
+            pass
+    return list(pares)
+
+def guardar_par(url_par):
+    if not url_par:
+        return
+    url_limpia = url_par.strip().rstrip("/")
+    if not es_par_seguro(url_limpia):
+        return
+    pares = set(cargar_pares())
+    if url_limpia not in pares and len(pares) < 500:
+        pares.add(url_limpia)
+        with open(ARCHIVO_PARES, "w") as f:
+            json.dump(list(pares), f, indent=2)
+
+def permitir_peticion_api(ip, limite_por_min=15):
+    ahora = time.time()
+    tiempos = [t for t in historial_api_ip.get(ip, []) if (ahora - t) < 60]
+    if len(tiempos) >= limite_por_min:
+        historial_api_ip[ip] = tiempos
+        return False
+    tiempos.append(ahora)
+    historial_api_ip[ip] = tiempos
+    if len(historial_api_ip) > 5000:
+        historial_api_ip.clear()
+    return True
+
+def conectar_db():
+    conn = sqlite3.connect(ARCHIVO_DB, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA synchronous=FULL;")
+    return conn
+
+def inicializar_db():
+    conn = conectar_db()
+    try:
+        c = conn.cursor()
+        c.execute("""CREATE TABLE IF NOT EXISTS bloques (
+            indice INTEGER PRIMARY KEY, timestamp REAL, minero TEXT, carril TEXT,
+            recompensa TEXT, comisiones_dun TEXT, dificultad INTEGER,
+            hash_anterior TEXT, nonce TEXT, hash TEXT
+        )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS transacciones (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, bloque_indice INTEGER,
+            de TEXT, para TEXT, dun TEXT, comision_dun TEXT, firma_pq TEXT,
+            tx_hash TEXT UNIQUE
+        )""")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_mempool ON transacciones(bloque_indice)")
+        c.execute("""CREATE TABLE IF NOT EXISTS alias_directorio (
+            alias TEXT PRIMARY KEY, direccion TEXT UNIQUE
+        )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS pagos_protegidos (
+            id TEXT PRIMARY KEY, de TEXT, para TEXT, dun TEXT,
+            comision_dun TEXT, pin_hash TEXT, timestamp_creacion REAL,
+            intentos_fallidos INTEGER DEFAULT 0, estado TEXT
+        )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS estado_staking_global (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            total_staked TEXT DEFAULT '0',
+            indice_recompensa_acumulada TEXT DEFAULT '0',
+            fondo_pendiente_reparto TEXT DEFAULT '0'
+        )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS staking_usuarios (
+            direccion TEXT PRIMARY KEY,
+            monto_bloqueado TEXT DEFAULT '0',
+            indice_entrada TEXT DEFAULT '0',
+            recompensas_pendientes TEXT DEFAULT '0'
+        )""")
+        c.execute("INSERT OR IGNORE INTO estado_staking_global VALUES (1, '0', '0', '0')")
+        if c.execute("SELECT COUNT(*) FROM bloques").fetchone()[0] == 0:
+            c.execute("INSERT INTO bloques VALUES (0, ?, 'GENESIS_DUN', 'GENESIS', '50', '0', 3, ?, '0', ?)",
+                      (time.time(), "0" * 64, HASH_GENESIS_OFICIAL))
+        conn.commit()
+    finally:
+        conn.close()
+
+inicializar_db()
+
+def verificar_lista_bloques(bloques):
+    if not bloques or bloques[0]["hash"] != HASH_GENESIS_OFICIAL:
+        return False
+    suministro_acum = Decimal("50")
+    ahora_limite = time.time() + 120
+    for i in range(1, len(bloques)):
+        a, ant = bloques[i], bloques[i - 1]
+        if a["indice"] != i or a["hash_anterior"] != ant["hash"] or float(a["timestamp"]) <= float(ant["timestamp"]):
+            return False
+        if float(a["timestamp"]) > ahora_limite:
+            return False
+        if len(str(a.get("nonce", ""))) > 64 or len(str(a.get("carril", ""))) > 12 or not es_direccion_valida(a.get("minero", "")):
+            return False
+        try:
+            rec_dec = Decimal(str(a["recompensa"]))
+            if not rec_dec.is_finite() or rec_dec < 0 or rec_dec > calcular_recompensa_base(i):
+                return False
+            suministro_acum += rec_dec
+            if suministro_acum > MAX_SUMINISTRO_DUN:
+                return False
+        except Exception:
+            return False
+        rec = hashlib.sha256(f"{a['indice']}{a['minero']}{a['carril']}{a['recompensa']}{a['hash_anterior']}{a['nonce']}".encode()).hexdigest()
+        if a["hash"] != rec or not rec.startswith("000"):
+            return False
+    return True
+
+def validar_contabilidad_completa(bloques, txs):
+    if not verificar_lista_bloques(bloques):
+        return False
+    saldos = {}
+    caja_comisiones = Decimal("0")
+    hashes_vistos = set()
+    for b in bloques:
+        m = b["minero"]
+        saldos[m] = saldos.get(m, Decimal("0")) + Decimal(str(b["recompensa"]))
+    for t in txs:
+        txh = t.get("tx_hash")
+        if txh:
+            if txh in hashes_vistos:
+                return False
+            hashes_vistos.add(txh)
+        de_dir, para_dir = t["de"], t["para"]
+        dun_dec = Decimal(str(t["dun"]))
+        fee_dec = Decimal(str(t["comision_dun"]))
+        if dun_dec <= 0 or fee_dec < 0:
+            return False
+        if de_dir == "CAJA_COMISIONES_RED":
+            if caja_comisiones < dun_dec:
+                return False
+            caja_comisiones -= dun_dec
+        else:
+            if saldos.get(de_dir, Decimal("0")) < (dun_dec + fee_dec):
+                return False
+            saldos[de_dir] -= (dun_dec + fee_dec)
+            caja_comisiones += fee_dec
+        saldos[para_dir] = saldos.get(para_dir, Decimal("0")) + dun_dec
+    return True
+
+def auditar_integridad():
+    conn = conectar_db()
+    try:
+        bloques = [dict(r) for r in conn.execute("SELECT * FROM bloques ORDER BY indice ASC").fetchall()]
+        txs = [dict(r) for r in conn.execute("SELECT * FROM transacciones WHERE bloque_indice >= 0 ORDER BY id ASC").fetchall()]
+    finally:
+        conn.close()
+    if not validar_contabilidad_completa(bloques, txs):
+        raise RuntimeError("ALERTA: Cadena local corrupta o hash Genesis invalido")
+
+auditar_integridad()
+
+def difundir_tx_a_pares(payload_tx):
+    def _enviar_bg():
+        for url in cargar_pares():
+            try:
+                requests.post(f"{url}/api/transmitir_tx", json=payload_tx, timeout=4)
+            except Exception:
+                pass
+    threading.Thread(target=_enviar_bg, daemon=True).start()
+
+def sincronizar_con_pares():
+    while True:
+        time.sleep(15)
+        for nodo_url in cargar_pares():
+            try:
+                resp = requests.get(f"{nodo_url}/api/cadena_completa", timeout=8, stream=True)
+                if resp.status_code != 200:
+                    continue
+                crudo = resp.raw.read(5 * 1024 * 1024 + 1)
+                if len(crudo) > 5 * 1024 * 1024:
+                    continue
+                paquete = json.loads(crudo.decode("utf-8"))
+                bloques_remotos = paquete.get("bloques", [])
+                txs_remotas = paquete.get("transacciones", [])
+                alias_remotos = paquete.get("alias", [])
+
+                if not validar_contabilidad_completa(bloques_remotos, txs_remotas):
+                    continue
+
+                with cerrojo_red:
+                    conn = conectar_db()
+                    try:
+                        locales = conn.execute("SELECT indice, hash FROM bloques ORDER BY indice ASC").fetchall()
+                        altura_local = len(locales)
+                        if len(bloques_remotos) > altura_local:
+                            punto_corte = max(0, altura_local - 10)
+                            for idx_chk in range(punto_corte):
+                                if locales[idx_chk]["hash"] != bloques_remotos[idx_chk]["hash"]:
+                                    raise ValueError("Deep Reorg bloqueado")
+                            conn.execute("DELETE FROM bloques")
+                            for b in bloques_remotos:
+                                conn.execute("INSERT INTO bloques VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                             (b["indice"], b["timestamp"], b["minero"], b["carril"], b["recompensa"],
+                                              b["comisiones_dun"], b["dificultad"], b["hash_anterior"], b["nonce"], b["hash"]))
+                            conn.execute("DELETE FROM transacciones WHERE bloque_indice >= 0")
+                            for t in txs_remotas:
+                                conn.execute("INSERT INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                             (t["bloque_indice"], t["de"], t["para"], t["dun"], t["comision_dun"], t["firma_pq"], t.get("tx_hash")))
+                            for al in alias_remotos:
+                                conn.execute("INSERT OR IGNORE INTO alias_directorio VALUES (?, ?)", (al["alias"], al["direccion"]))
+                            conn.commit()
+                    finally:
+                        conn.close()
+                for nuevo_p in paquete.get("pares", [])[:10]:
+                    guardar_par(nuevo_p)
+            except Exception:
+                pass
+
+threading.Thread(target=sincronizar_con_pares, daemon=True).start()
+
+def acreditar_comision_al_pool_o1(conn, comision_dec):
+    if comision_dec <= 0:
+        return
+    g = conn.execute("SELECT total_staked, indice_recompensa_acumulada, fondo_pendiente_reparto FROM estado_staking_global WHERE id = 1").fetchone()
+    total_stk = Decimal(g["total_staked"])
+    indice = Decimal(g["indice_recompensa_acumulada"])
+    pendiente = Decimal(g["fondo_pendiente_reparto"]) + comision_dec
+    if total_stk > 0:
+        incremento = (pendiente / total_stk).quantize(Decimal("0.000000000000000001"), rounding=ROUND_DOWN)
+        repartido_real = (incremento * total_stk).quantize(Decimal("0.000000000000000001"), rounding=ROUND_DOWN)
+        indice += incremento
+        pendiente = max(Decimal("0"), pendiente - repartido_real)
+    conn.execute("UPDATE estado_staking_global SET indice_recompensa_acumulada = ?, fondo_pendiente_reparto = ? WHERE id = 1",
+                 (str(indice), str(pendiente)))
+
+def sincronizar_premio_usuario_o1(conn, direccion):
+    g = conn.execute("SELECT indice_recompensa_acumulada FROM estado_staking_global WHERE id = 1").fetchone()
+    u = conn.execute("SELECT monto_bloqueado, indice_entrada, recompensas_pendientes FROM staking_usuarios WHERE direccion = ?", (direccion,)).fetchone()
+    if not u:
+        return Decimal("0"), Decimal("0")
+    indice_global = Decimal(g["indice_recompensa_acumulada"])
+    bloqueado = Decimal(u["monto_bloqueado"])
+    delta = max(Decimal("0"), indice_global - Decimal(u["indice_entrada"]))
+    nuevo_premio = (Decimal(u["recompensas_pendientes"]) + (bloqueado * delta)).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
+    conn.execute("UPDATE staking_usuarios SET indice_entrada = ?, recompensas_pendientes = ? WHERE direccion = ?",
+                 (str(indice_global), str(nuevo_premio), direccion))
+    return bloqueado, nuevo_premio
+
+def registrar_y_limpiar_nodos(ip):
+    ahora = time.time()
+    nodos_activos_mundo[ip] = ahora
+    if len(nodos_activos_mundo) > 5000:
+        for k in [k for k, t in nodos_activos_mundo.items() if (ahora - t) > 600]:
+            del nodos_activos_mundo[k]
+
+def contar_nodos():
+    ahora = time.time()
+    return max(1, len([k for k, t in nodos_activos_mundo.items() if (ahora - t) < 600]))
+
+def es_localhost():
+    if request.remote_addr not in ("127.0.0.1", "::1"):
+        return False
+    for h in ("X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP", "Forwarded"):
+        if request.headers.get(h):
+            return False
+    return True
+
+def validar_csrf():
+    return secrets.compare_digest(request.form.get("csrf_token", ""), TOKEN_CSRF)
+
+def boveda_bloqueada():
+    if time.time() < fallos_boveda["bloqueado_hasta"]:
+        return True
+    if fallos_boveda["bloqueado_hasta"] != 0:
+        fallos_boveda["intentos"] = 0
+        fallos_boveda["bloqueado_hasta"] = 0
+    return False
+
+def registrar_fallo_boveda():
+    fallos_boveda["intentos"] += 1
+    if fallos_boveda["intentos"] >= 3:
+        fallos_boveda["bloqueado_hasta"] = time.time() + 900
+
+def derivar_clave_pbkdf2(password, salt_bytes):
+    if not password or len(password) > 128:
+        raise ValueError("Longitud invalida")
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt_bytes, 600000, dklen=32)
+    return base64.urlsafe_b64encode(dk)
+
+def calcular_dificultad(conn):
+    base = 3 + int(math.log(contar_nodos(), 10))
+    ultimos = conn.execute("SELECT timestamp, dificultad FROM bloques ORDER BY indice DESC LIMIT 5").fetchall()
+    if len(ultimos) < 5:
+        return base
+    t_real = ultimos[0]["timestamp"] - ultimos[-1]["timestamp"]
+    t_esp = TIEMPO_OBJETIVO_SEG * 4
+    dif = ultimos[0]["dificultad"]
+    if t_real < (t_esp / 2):
+        return min(max(dif + 1, base), 64)
+    elif t_real > (t_esp * 2):
+        return max(dif - 1, base)
+    return max(dif, base)
+
+def suministro_total_dec(conn):
+    return sum((Decimal(f["recompensa"]) for f in conn.execute("SELECT recompensa FROM bloques").fetchall()), Decimal("0"))
+
+def obtener_saldo_dec(conn, direccion):
+    conn.execute("UPDATE pagos_protegidos SET estado = 'EXPIRADO' WHERE estado = 'RETENIDO' AND (? - timestamp_creacion) > ?", (time.time(), EXPIRACION_ESCROW_SEG))
+    conn.commit()
+    minado = sum((Decimal(r["recompensa"]) for r in conn.execute("SELECT recompensa FROM bloques WHERE minero = ?", (direccion,)).fetchall()), Decimal("0"))
+    recibido = sum((Decimal(r["dun"]) for r in conn.execute("SELECT dun FROM transacciones WHERE para = ?", (direccion,)).fetchall()), Decimal("0"))
+    enviado = sum((Decimal(r["dun"]) + Decimal(r["comision_dun"]) for r in conn.execute("SELECT dun, comision_dun FROM transacciones WHERE de = ?", (direccion,)).fetchall()), Decimal("0"))
+    retenido = sum((Decimal(r["dun"]) + Decimal(r["comision_dun"]) for r in conn.execute("SELECT dun, comision_dun FROM pagos_protegidos WHERE de = ? AND estado = 'RETENIDO'", (direccion,)).fetchall()), Decimal("0"))
+    stk = conn.execute("SELECT monto_bloqueado FROM staking_usuarios WHERE direccion = ?", (direccion,)).fetchone()
+    bloqueado_stk = Decimal(stk["monto_bloqueado"]) if stk else Decimal("0")
+    return (minado + recibido - enviado - retenido - bloqueado_stk).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
+
+HTML_BASE = """<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0b0e14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.json">
+<title>DUN Wallet & Staking Libre</title>
+<style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    body { margin: 0; padding: 16px; background: #0b0e14; color: #fff; display: flex; justify-content: center; }
+    .app { width: 100%; max-width: 430px; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; padding: 8px 4px 18px 4px; }
+    .marca { font-weight: 800; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+    .punto { width: 9px; height: 9px; background: #10b981; border-radius: 50%; box-shadow: 0 0 8px #10b981; }
+    .pill { background: #161b26; border: 1px solid #262f40; padding: 5px 12px; border-radius: 20px; font-size: 11px; color: #38bdf8; font-weight: 600; text-decoration: none; }
+    .hero { text-align: center; padding: 10px 0 22px 0; }
+    .saldo { font-size: 42px; font-weight: 800; margin: 0; }
+    .sub { font-size: 13px; color: #94a3b8; font-weight: 600; margin-top: 6px; }
+    .alias { display: inline-block; background: rgba(56,189,248,0.15); color: #38bdf8; padding: 4px 12px; border-radius: 14px; font-size: 13px; font-weight: 700; margin-top: 8px; }
+    .acciones { display: flex; justify-content: center; gap: 14px; margin-bottom: 24px; }
+    .act { display: flex; flex-direction: column; align-items: center; gap: 7px; cursor: pointer; }
+    .btn-c { width: 52px; height: 52px; border-radius: 50%; background: #1c2333; border: 1px solid #2e384d; display: flex; align-items: center; justify-content: center; font-size: 19px; color: #fff; }
+    .btn-c:hover { background: #2563eb; }
+    .panel { display: none; background: #141923; border: 1px solid #242d3d; border-radius: 20px; padding: 20px; margin-bottom: 18px; }
+    input, select { width: 100%; padding: 13px; margin-bottom: 10px; border-radius: 14px; border: 1px solid #2a3447; background: #0b0e14; color: #fff; font-size: 14px; }
+    .btn { width: 100%; padding: 13px; border-radius: 14px; border: none; background: #2563eb; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
+    .verde { background: #10b981; }
+    .morado { background: #8b5cf6; }
+    .ambar { background: #d97706; }
+    .rojo { background: #ef4444; padding: 7px 12px; font-size: 12px; border-radius: 10px; border: none; color: #fff; font-weight: 700; cursor: pointer; }
+    .card { background: #141923; border: 1px solid #1f2736; border-radius: 20px; padding: 18px; margin-bottom: 16px; }
+    .titulo { font-size: 12px; color: #94a3b8; font-weight: 700; text-transform: uppercase; margin: 0 0 12px 0; }
+    .fila { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #1d2432; }
+    .status { font-size: 12px; color: #38bdf8; text-align: center; background: rgba(56,189,248,0.08); padding: 10px; border-radius: 10px; font-weight: 600; }
+    .dir-box { background: #0b0e14; padding: 10px; border-radius: 12px; font-family: monospace; font-size: 11px; color: #94a3b8; word-break: break-all; margin: 10px 0; }
+    .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+    .stat-box { background: #0b0e14; padding: 12px; border-radius: 14px; text-align: center; border: 1px solid #1e293b; }
+</style>
+</head>
+<body>
+__CONTENIDO__
+</body>
+</html>"""
+
+@app.route("/manifest.json")
+def manifest_pwa():
+    return {
+        "name": "DUN Wallet - Dinero Universal",
+        "short_name": "DUN Wallet",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#0b0e14",
+        "theme_color": "#0b0e14",
+        "icons": [{
+            "src": "data:image/svg+xml;utf8,<svg xmlns='http://w3.org' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%232563eb'/><text x='50' y='66' font-size='44' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'>DUN</text></svg>",
+            "sizes": "192x192", "type": "image/svg+xml"
+        }]
+    }
+
+@app.route("/api/estado_red")
+def api_estado_red():
+    registrar_y_limpiar_nodos(request.remote_addr)
+    conn = conectar_db()
+    try:
+        altura = conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
+        circ = fmt_dun(suministro_total_dec(conn))
+        dif = calcular_dificultad(conn)
+        ultimos = [dict(r) for r in conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 20").fetchall()]
+    finally:
+        conn.close()
+    return {"protocolo": "DUN_v1_POST_QUANTUM", "nodos_activos": contar_nodos(), "altura": altura, "suministro_circulante": circ, "dificultad": dif, "ultimos_bloques": ultimos}
+
+@app.route("/api/transmitir_tx", methods=["POST"])
+def api_transmitir_tx():
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=30):
+        return {"error": "Rate limit"}, 429
+    datos_tx = request.get_json(silent=True) or {}
+    de_dir = str(datos_tx.get("de", ""))
+    para_dir = str(datos_tx.get("para", ""))
+    monto_dec = validar_decimal_seguro(datos_tx.get("dun", "0"))
+    fee_dec = validar_decimal_seguro(datos_tx.get("comision_dun", "0"))
+    firma_pq = str(datos_tx.get("firma_pq", ""))
+    tx_hash = str(datos_tx.get("tx_hash", ""))
+
+    if not (es_direccion_valida(de_dir) and es_direccion_valida(para_dir) and de_dir != para_dir and monto_dec and fee_dec):
+        return {"error": "Transaccion invalida"}, 400
+    if fee_dec < calcular_comision_ultra_baja(monto_dec) or len(tx_hash) != 64 or ":" not in firma_pq or len(firma_pq) > 12000:
+        return {"error": "Firma o comision invalida"}, 400
+    pub_hex = firma_pq.split(":", 1)[0]
+    try:
+        if "DUN1_" + hashlib.sha256(bytes.fromhex(pub_hex)).hexdigest()[:32] != de_dir:
+            return {"error": "Llave publica no corresponde al emisor"}, 400
+    except Exception:
+        return {"error": "Hexadecimal invalido"}, 400
+
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            if (monto_dec + fee_dec) > obtener_saldo_dec(conn, de_dir):
+                return {"error": "Saldo insuficiente"}, 400
+            conn.execute("INSERT INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (-1, ?, ?, ?, ?, ?, ?)",
+                         (de_dir, para_dir, str(monto_dec), str(fee_dec), firma_pq, tx_hash))
+            conn.commit()
+        except sqlite3.IntegrityError:
+            return {"ok": True, "msg": "Ya en mempool"}
+        finally:
+            conn.close()
+    return {"ok": True}
+
+@app.route("/api/cadena_completa")
+def api_cadena_completa():
+    if not permitir_peticion_api(request.remote_addr):
+        return {"error": "Rate limit"}, 429
+    registrar_y_limpiar_nodos(request.remote_addr)
+    guardar_par(request.headers.get("X-Nodo-Origen", ""))
+    conn = conectar_db()
+    try:
+        bloques = [dict(r) for r in conn.execute("SELECT * FROM bloques ORDER BY indice ASC").fetchall()]
+        txs = [dict(r) for r in conn.execute("SELECT * FROM transacciones WHERE bloque_indice >= 0 ORDER BY id ASC").fetchall()]
+        alias = [dict(r) for r in conn.execute("SELECT * FROM alias_directorio").fetchall()]
+    finally:
+        conn.close()
+    return {"bloques": bloques, "transacciones": txs, "alias": alias, "pares": cargar_pares()}
+
+@app.route("/")
+def inicio():
+    registrar_y_limpiar_nodos(request.remote_addr)
+    if not os.path.exists(ARCHIVO_BOVEDA):
+        if not es_localhost():
+            return "<h2>Nodo DUN Activo. Visita <a href='/portal'>/portal</a> para descargar el software oficial.</h2>", 403
+        form = f"""
+        <div class="app">
+            <div class="top-bar"><div class="marca"><span class="punto"></span> DUN Wallet</div><a href="/portal" class="pill">Portal ↗</a></div>
+            <div class="card">
+                <h2 style="margin-top:0;">Crear Boveda Poscuantica</h2>
+                <form action="/crear_boveda" method="post">
+                    <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
+                    <input name="password" type="password" maxlength="128" placeholder="Crea una contraseña segura (max 128)" required>
+                    <button type="submit" class="btn">CREAR WALLET NUEVA</button>
+                </form>
+            </div>
+        </div>"""
+        return HTML_BASE.replace("__CONTENIDO__", form)
+
+    with open(ARCHIVO_BOVEDA, "r") as f:
+        meta = json.load(f)
+    mi_dir = meta["direccion_publica"]
+
+    conn = conectar_db()
+    try:
+        altura = conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
+        circulante = fmt_dun(suministro_total_dec(conn))
+        dificultad = calcular_dificultad(conn)
+        mi_dun = fmt_dun(obtener_saldo_dec(conn, mi_dir))
+        row_al = conn.execute("SELECT alias FROM alias_directorio WHERE direccion = ?", (mi_dir,)).fetchone()
+        mi_alias = html.escape(row_al["alias"]) if row_al else None
+
+        mi_staked_dec, mis_premios_dec = sincronizar_premio_usuario_o1(conn, mi_dir)
+        conn.commit()
+        g_stk = conn.execute("SELECT total_staked FROM estado_staking_global WHERE id = 1").fetchone()
+        total_red_staked = fmt_dun(g_stk["total_staked"]) if g_stk else "0"
+
+        retenidos = conn.execute("SELECT * FROM pagos_protegidos WHERE (de = ? OR para = ?) AND estado = 'RETENIDO'", (mi_dir, mi_dir)).fetchall()
+        ultimos = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 5").fetchall()
+    finally:
+        conn.close()
+
+    movs = "".join([
+        f"<div class='fila'><div><b>Bloque #{b['indice']}</b><br><span style='font-size:11px;color:#64748b;'>Carril {html.escape(str(b['carril']))} • Dif {b['dificultad']}</span></div><div style='color:#10b981;font-weight:700;'>+{fmt_dun(b['recompensa'])} DUN</div></div>"
+        for b in ultimos
+    ])
+
+    escrow_html = ""
+    if es_localhost() and retenidos:
+        items_escrow = ""
+        for p in retenidos:
+            if p["de"] == mi_dir:
+                items_escrow += f"""
+                <div class="fila">
+                    <div><b style="color:#fbbf24;">Enviado con PIN: {fmt_dun(p['dun'])} DUN</b><br><span style="font-size:11px;color:#94a3b8;">Para: {html.escape(p['para'][:14])}... (Caduca 24h)</span></div>
+                    <form action="/cancelar_pin" method="post" style="margin:0;">
+                        <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
+                        <input type="hidden" name="id_pago" value="{html.escape(p['id'])}">
+                        <button type="submit" class="rojo">Cancelar</button>
+                    </form>
+                </div>"""
+            elif p["para"] == mi_dir:
+                intentos_rest = max(0, 3 - p["intentos_fallidos"])
+                items_escrow += f"""
+                <div class="fila">
+                    <div><b style="color:#10b981;">Por Cobrar: +{fmt_dun(p['dun'])} DUN</b><br><span style="font-size:11px;color:#94a3b8;">Intentos PIN restantes: {intentos_rest}</span></div>
+                    <form action="/reclamar_pin" method="post" style="margin:0;display:flex;gap:5px;">
+                        <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
+                        <input type="hidden" name="id_pago" value="{html.escape(p['id'])}">
+                        <input name="pin_ingresado" placeholder="PIN" maxlength="4" required style="width:65px;padding:6px;margin:0;">
+                        <button type="submit" class="rojo" style="background:#10b981;">Cobrar</button>
+                    </form>
+                </div>"""
+        escrow_html = f"<div class='card' style='border-color:#f59e0b;'><div class='titulo' style='color:#fbbf24;'>Pagos Protegidos con PIN</div>{items_escrow}</div>"
+
+    local_html = ""
+    if es_localhost():
+        retiro_html = ""
+        if mi_staked_dec > 0 or mis_premios_dec > 0:
+            total_retirable = fmt_dun(mi_staked_dec + mis_premios_dec)
+            retiro_html = f"""
+            <hr style="border-color:#1e293b;margin:14px 0;">
+            <div class="titulo" style="color:#10b981;">Retiro Libre Cuando Quieras (Parcial o Total)</div>
+            <form action="/retirar_staking" method="post">
+                <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
+                <input name="monto_retiro" type="number" step="0.00000001" placeholder="Monto a retirar (Max: {fmt_dun(mi_staked_dec)} DUN)">
+                <button type="submit" name="modo" value="parcial" class="btn verde" style="margin-bottom:8px;">RETIRAR MONTO + COBRAR GANANCIAS</button>
+                <button type="submit" name="modo" value="todo" class="btn" style="background:#334155;">RETIRAR TODO ({total_retirable} DUN)</button>
+            </form>"""
+
+        alias_bloque_html = ""
+        if not mi_alias:
+            alias_bloque_html = f"""
+            <div class="titulo">Registrar @Alias Unico e Irrepetible</div>
+            <form action="/alias" method="post">
+                <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
+                <input name="alias" maxlength="21" placeholder="Ej: @dinerouniversal" required>
+                <button type="submit" class="btn">RECLAMAR USUARIO UNICO</button>
+            </form>
+            <hr style="border-color:#1e293b;margin:14px 0;">"""
+        else:
+            alias_bloque_html = f"""
+            <div style="background:#0b0e14;padding:10px;border-radius:12px;margin-bottom:14px;text-align:center;border:1px solid #1e293b;">
+                <span style="font-size:11px;color:#94a3b8;">Usuario Unico Verificado:</span><br>
+                <b style="color:#38bdf8;font-size:15px;">{mi_alias}</b>
+            </div>"""
+
+        local_html = f"""
+        <div id="p-enviar" class="panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <span class="titulo" style="margin:0;">Enviar DUN</span>
+                <span style="font-size:12px;color:#10b981;font-weight:700;">Disponible: <span id="disp-enviar">{mi_dun}</span> DUN</span>
+            </div>
+            <form action="/enviar" method="post">
+                <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
+                <input name="destino" placeholder="@alias o direccion DUN1_..." required>
+                <div style="display:flex;gap:8px;margin-bottom:10px;">
+                    <input id="input-monto" name="monto" type="number" step="0.00000001" placeholder="Cantidad DUN" required style="margin:0;flex:1;">
+                    <button type="button" onclick="ponerMax()" style="background:#1e293b;color:#38bdf8;border:1px solid #38bdf8;border-radius:14px;padding:0 14px;font-weight:800;font-size:12px;cursor:pointer;">MÁX</button>
+                </div>
+                <div id="preview-fee" style="font-size:11px;color:#94a3b8;margin-bottom:10px;">Comision de red: 0.01% (min 0.00001 DUN)</div>
+                <input name="pin" maxlength="4" placeholder="PIN 4 digitos (Opcional)">
+                <input name="password" type="password" maxlength="128" placeholder="Contraseña maestra" required>
+                <button type="submit" class="btn verde">ENVIAR PAGO INSTANTANEO</button>
+            </form>
+        </div>
+
+        <div id="p-staking" class="panel">
+            <div class="titulo" style="color:#a78bfa;">Staking Libre Cero-Inflacion</div>
+            <p style="font-size:12px;color:#94a3b8;margin-top:0;">Gana el <b>100% de las comisiones reales (0.01%)</b> de cada transaccion. Sin candados de tiempo: <b>retira parcial o totalmente cuando desees</b>.</p>
+            <div class="stat-grid">
+                <div class="stat-box">
+                    <div style="font-size:11px;color:#94a3b8;">Tu Staking Activo</div>
+                    <div style="font-size:18px;font-weight:800;color:#a78bfa;">{fmt_dun(mi_staked_dec)} DUN</div>
+                </div>
+                <div class="stat-box">
+                    <div style="font-size:11px;color:#94a3b8;">Ganado por Fees</div>
+                    <div style="font-size:18px;font-weight:800;color:#10b981;">+{fmt_dun(mis_premios_dec)} DUN</div>
+                </div>
+            </div>
+            <form action="/hacer_staking" method="post">
+                <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
+                <input name="monto_stk" type="number" step="0.00000001" placeholder="Cantidad a depositar (Minimo 1 DUN)" required>
+                <button type="submit" class="btn morado">DEPOSITAR EN STAKING</button>
+            </form>
+            {retiro_html}
+            <div style="font-size:11px;color:#64748b;text-align:center;margin-top:10px;">Pool Global Activo: {total_red_staked} DUN</div>
+        </div>
+
+        <div id="p-llaves" class="panel">
+            {alias_bloque_html}
+            <div class="titulo" style="color:#fbbf24;">Ver 24 Palabras Secretas</div>
+            <form action="/semilla" method="post">
+                <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
+                <input name="password" type="password" maxlength="128" placeholder="Contraseña maestra" required>
+                <button type="submit" class="btn ambar">REVELAR 24 PALABRAS</button>
+            </form>
+            <hr style="border-color:#1e293b;margin:14px 0;">
+            <a href="/respaldar_boveda"><button type="button" class="btn" style="background:#334155;">⬇ DESCARGAR COPIA BOVEDA (.ENC)</button></a>
+        </div>"""
+
+    alias_display = mi_alias if mi_alias else "Sin @alias registrado"
+
+    cuerpo = f"""
+    <div class="app">
+        <div class="top-bar">
+            <div class="marca"><span class="punto"></span> DUN Wallet</div>
+            <a href="/portal" class="pill">Portal Oficial ↗</a>
+        </div>
+        <div class="hero">
+            <div class="saldo" id="dun">{mi_dun} DUN</div>
+            <div class="sub">$0.00 DolarDUN • Staking: {fmt_dun(mi_staked_dec)} DUN</div>
+            <div class="alias">{alias_display}</div>
+        </div>
+        <div class="acciones">
+            {"<div class='act' onclick=\"ver('p-enviar')\"><div class='btn-c'>↑</div><span>Enviar</span></div>" if es_localhost() else ""}
+            <div class="act" onclick="ver('p-recibir')"><div class='btn-c'>↓</div><span>Recibir</span></div>
+            <div class="act" onclick="ver('p-minar')"><div class='btn-c'>⚡</div><span>Minar</span></div>
+            {"<div class='act' onclick=\"ver('p-staking')\"><div class='btn-c'>💎</div><span>Staking</span></div>" if es_localhost() else ""}
+            {"<div class='act' onclick=\"ver('p-llaves')\"><div class='btn-c'>🛡️</div><span>Llaves</span></div>" if es_localhost() else ""}
+        </div>
+        {local_html}
+        {escrow_html}
+        <div id="p-recibir" class="panel" style="text-align:center;">
+            <div class="titulo">Tu Direccion Publica</div>
+            <div class="dir-box">{html.escape(mi_dir)}</div>
+            <button class="btn" onclick="navigator.clipboard.writeText('{html.escape(mi_dir)}');alert('Copiado')">COPIAR DIRECCION</button>
+        </div>
+        <div id="p-minar" class="panel" style="display:block;">
+            <div class="titulo">Mineria Activa ({contar_nodos()} Nodos)</div>
+            <select id="carril">
+                <option value="PC">Computadora PC (30% = 15 DUN)</option>
+                <option value="MOVIL">Telefono Movil (40% = 20 DUN)</option>
+                <option value="ASIC">Equipos de Mineria ASIC / Rig (30% = 15 DUN)</option>
+            </select>
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:#64748b;margin-bottom:8px;">
+                <span id="blk">Bloque #{altura} (Dif {dificultad})</span>
+                <span id="circ">{circulante} / 21M DUN</span>
+            </div>
+            <div class="status" id="estado">Conectando motor de minado...</div>
+        </div>
+        <div class="card">
+            <div class="titulo">Ultimos Bloques Sellados</div>
+            <div id="movs">{movs}</div>
+        </div>
+    </div>
+    <script>
+        var saldoActualNum = parseFloat("{mi_dun}") || 0;
+        function ponerMax() {{
+            if (saldoActualNum <= 0.00001) {{
+                document.getElementById('input-monto').value = "0";
+                return;
+            }}
+            var fee = Math.max(saldoActualNum * 0.0001, 0.00001);
+            var maxEnvio = Math.max(0, saldoActualNum - fee);
+            document.getElementById('input-monto').value = maxEnvio.toFixed(8).replace(/\\.?0+$/, "");
+            document.getElementById('preview-fee').innerText = "Comision exacta incluida: " + fee.toFixed(8).replace(/\\.?0+$/, "") + " DUN";
+        }}
+        function ver(id) {{
+            ['p-enviar','p-recibir','p-minar','p-staking','p-llaves'].forEach(x => {{
+                var el = document.getElementById(x);
+                if (el) el.style.display = (x === id && el.style.display !== 'block') ? 'block' : 'none';
+            }});
+        }}
+        async function cicloMinado() {{
+            var carril = document.getElementById('carril').value;
+            try {{
+                var res = await fetch('/minar_auto?carril=' + carril);
+                var data = await res.json();
+                if (data.ok) {{
+                    document.getElementById('dun').innerText = data.dun + ' DUN';
+                    saldoActualNum = parseFloat(data.dun) || 0;
+                    var de = document.getElementById('disp-enviar');
+                    if (de) de.innerText = data.dun;
+                    document.getElementById('blk').innerText = 'Bloque #' + data.altura + ' (Dif ' + data.dif + ')';
+                    document.getElementById('circ').innerText = data.circ + ' / 21M DUN';
+                    document.getElementById('estado').innerText = 'Bloque #' + (data.altura - 1) + ' minado (+' + data.ganado + ' DUN)!';
+                    document.getElementById('movs').innerHTML = data.html_movs;
+                }} else {{
+                    document.getElementById('estado').innerText = data.msg;
+                }}
+            }} catch (e) {{
+                document.getElementById('estado').innerText = 'Sincronizando...';
+            }}
+        }}
+        setTimeout(cicloMinado, 1000);
+        setInterval(cicloMinado, 5000);
+    </script>"""
+    return HTML_BASE.replace("__CONTENIDO__", cuerpo)
+
+@app.route("/respaldar_boveda")
+def respaldar_boveda():
+    if not es_localhost() or not os.path.exists(ARCHIVO_BOVEDA):
+        return "Denegado", 403
+    return send_file(ARCHIVO_BOVEDA, as_attachment=True, download_name="RESPALDO_WALLET_DUN.enc")
+
+@app.route("/reclamar_pin", methods=["POST"])
+def reclamar_pin():
+    if not es_localhost() or not validar_csrf():
+        return "Denegado", 403
+    id_pago = request.form.get("id_pago", "")
+    pin_ingresado = request.form.get("pin_ingresado", "").strip()
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            p = conn.execute("SELECT * FROM pagos_protegidos WHERE id = ? AND estado = 'RETENIDO'", (id_pago,)).fetchone()
+            if not p:
+                return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Pago no encontrado o expirado</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 404
+            if not secrets.compare_digest(hashlib.sha256(pin_ingresado.encode()).hexdigest(), p["pin_hash"]):
+                nuevos_fallos = p["intentos_fallidos"] + 1
+                if nuevos_fallos >= 3:
+                    conn.execute("UPDATE pagos_protegidos SET intentos_fallidos = ?, estado = 'CANCELADO_POR_SEGURIDAD' WHERE id = ?", (nuevos_fallos, id_pago))
+                    conn.commit()
+                    return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3 style='color:#ef4444;'>3 fallos de PIN: Pago cancelado y devuelto</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 403
+                conn.execute("UPDATE pagos_protegidos SET intentos_fallidos = ? WHERE id = ?", (nuevos_fallos, id_pago))
+                conn.commit()
+                return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h3>PIN Incorrecto ({nuevos_fallos}/3)</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 403
+            tx_h = hashlib.sha256(f"{HASH_GENESIS_OFICIAL}:{secrets.token_hex(16)}:{p['id']}".encode()).hexdigest()
+            conn.execute("UPDATE pagos_protegidos SET estado = 'LIBERADO' WHERE id = ?", (id_pago,))
+            conn.execute("INSERT INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (-1, ?, ?, ?, ?, 'PIN_ESCROW_VERIFIED', ?)",
+                         (p["de"], p["para"], p["dun"], p["comision_dun"], tx_h))
+            conn.commit()
+            monto_cobrado = fmt_dun(p["dun"])
+        finally:
+            conn.close()
+    return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#10b981;'>Cobro Exitoso (+{monto_cobrado} DUN)!</h2><a href='/'><button class='btn'>LISTO</button></a></div></div>")
+
+@app.route("/cancelar_pin", methods=["POST"])
+def cancelar_pin():
+    if not es_localhost() or not validar_csrf():
+        return "Denegado", 403
+    id_pago = request.form.get("id_pago", "")
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            conn.execute("UPDATE pagos_protegidos SET estado = 'CANCELADO' WHERE id = ? AND estado = 'RETENIDO'", (id_pago,))
+            conn.commit()
+        finally:
+            conn.close()
+    return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h2 style='color:#38bdf8;'>Fondos y Comision Recuperados!</h2><a href='/'><button class='btn'>LISTO</button></a></div></div>")
+
+@app.route("/hacer_staking", methods=["POST"])
+def hacer_staking():
+    if not es_localhost() or not validar_csrf():
+        return "Denegado", 403
+    monto = validar_decimal_seguro(request.form.get("monto_stk", ""))
+    if not monto or monto < MINIMO_STAKING_DUN:
+        return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h3>El deposito minimo en Staking es {fmt_dun(MINIMO_STAKING_DUN)} DUN</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 400
+    with open(ARCHIVO_BOVEDA, "r") as f:
+        mi_dir = json.load(f)["direccion_publica"]
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            if monto > obtener_saldo_dec(conn, mi_dir):
+                return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Saldo disponible insuficiente</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>")
+            g = conn.execute("SELECT indice_recompensa_acumulada, total_staked FROM estado_staking_global WHERE id = 1").fetchone()
+            if conn.execute("SELECT 1 FROM staking_usuarios WHERE direccion = ?", (mi_dir,)).fetchone():
+                bloq_actual, _ = sincronizar_premio_usuario_o1(conn, mi_dir)
+                conn.execute("UPDATE staking_usuarios SET monto_bloqueado = ? WHERE direccion = ?", (str(bloq_actual + monto), mi_dir))
+            else:
+                conn.execute("INSERT INTO staking_usuarios VALUES (?, ?, ?, '0')", (mi_dir, str(monto), g["indice_recompensa_acumulada"]))
+            conn.execute("UPDATE estado_staking_global SET total_staked = ? WHERE id = 1", (str(Decimal(g["total_staked"]) + monto),))
+            conn.commit()
+        finally:
+            conn.close()
+    return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#a78bfa;'>{fmt_dun(monto)} DUN en Staking!</h2><p style='color:#94a3b8;font-size:13px;'>Retiro libre parcial o total en cualquier segundo.</p><a href='/'><button class='btn'>LISTO</button></a></div></div>")
+
+@app.route("/retirar_staking", methods=["POST"])
+def retirar_staking():
+    if not es_localhost() or not validar_csrf():
+        return "Denegado", 403
+    modo = request.form.get("modo", "todo")
+    monto_parcial = validar_decimal_seguro(request.form.get("monto_retiro", ""))
+    with open(ARCHIVO_BOVEDA, "r") as f:
+        mi_dir = json.load(f)["direccion_publica"]
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            bloqueado, ganancia = sincronizar_premio_usuario_o1(conn, mi_dir)
+            g = conn.execute("SELECT total_staked FROM estado_staking_global WHERE id = 1").fetchone()
+            total_global = Decimal(g["total_staked"])
+            if modo == "parcial":
+                if not monto_parcial or monto_parcial > bloqueado:
+                    return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Monto de retiro invalido</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 400
+                capital_retirado = monto_parcial
+                capital_restante = bloqueado - capital_retirado
+            else:
+                capital_retirado = bloqueado
+                capital_restante = Decimal("0")
+            if ganancia > 0:
+                tx_h = hashlib.sha256(f"{HASH_GENESIS_OFICIAL}:{secrets.token_hex(16)}:STAKE_PAYOUT".encode()).hexdigest()
+                conn.execute("INSERT INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (0, 'CAJA_COMISIONES_RED', ?, ?, '0', 'REAL_YIELD_FEE_PAYOUT', ?)",
+                             (mi_dir, str(ganancia), tx_h))
+            conn.execute("UPDATE estado_staking_global SET total_staked = ? WHERE id = 1", (str(max(Decimal("0"), total_global - capital_retirado)),))
+            conn.execute("UPDATE staking_usuarios SET monto_bloqueado = ?, recompensas_pendientes = '0' WHERE direccion = ?", (str(capital_restante), mi_dir))
+            conn.commit()
+        finally:
+            conn.close()
+    return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#10b981;'>Retiro Exitoso (+{fmt_dun(capital_retirado + ganancia)} DUN)!</h2><a href='/'><button class='btn'>LISTO</button></a></div></div>")
+
+@app.route("/minar_auto")
+def minar_auto():
+    global RETO_ACTUAL
+    if not es_localhost():
+        return {"ok": False, "msg": "Mineria remota solo via Stratum o Nodo P2P"}, 403
+    ip = request.remote_addr
+    registrar_y_limpiar_nodos(ip)
+    if not os.path.exists(ARCHIVO_BOVEDA):
+        return {"ok": False, "msg": "Crea tu wallet primero"}
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            ultimo = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 1").fetchone()
+            ahora = max(time.time(), float(ultimo["timestamp"]) + 0.001)
+            if (ahora - float(ultimo["timestamp"])) < INTERVALO_MINIMO_BLOQUE_SEG:
+                espera = int(INTERVALO_MINIMO_BLOQUE_SEG - (ahora - float(ultimo["timestamp"])))
+                return {"ok": False, "msg": f"Sincronizando bloque global ({espera}s)..."}
+            carril = request.args.get("carril", "PC")
+            if carril not in CARRILES:
+                carril = "PC"
+            if carril == "MOVIL":
+                ult = ultimo_minado_movil.get(ip, 0)
+                if ahora - ult < COOLDOWN_MOVIL_SEG:
+                    return {"ok": False, "msg": f"Cooldown Movil: espera {int(COOLDOWN_MOVIL_SEG - (ahora - ult))}s"}
+            with open(ARCHIVO_BOVEDA, "r") as f:
+                mi_dir = json.load(f)["direccion_publica"]
+            dif = calcular_dificultad(conn)
+            objetivo = "0" * min(dif, 5)
+            indice = ultimo["indice"] + 1
+            recompensa = (calcular_recompensa_base(indice) * CARRILES[carril]).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
+            circ = suministro_total_dec(conn)
+            if circ + recompensa > MAX_SUMINISTRO_DUN:
+                recompensa = max(Decimal("0"), MAX_SUMINISTRO_DUN - circ)
+            nonce = 0
+            while True:
+                hash_b = hashlib.sha256(f"{indice}{mi_dir}{carril}{str(recompensa)}{ultimo['hash']}{nonce}".encode()).hexdigest()
+                if hash_b.startswith(objetivo):
+                    break
+                nonce += 1
+            if carril == "MOVIL":
+                ultimo_minado_movil[ip] = ahora
+            txs_pend = conn.execute("SELECT comision_dun FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC LIMIT 500").fetchall()
+            fees_bloque = sum((Decimal(t["comision_dun"]) for t in txs_pend), Decimal("0"))
+            if fees_bloque > 0:
+                acreditar_comision_al_pool_o1(conn, fees_bloque)
+            conn.execute("INSERT INTO bloques VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (indice, ahora, mi_dir, carril, str(recompensa), str(fees_bloque), dif, ultimo["hash"], str(nonce), hash_b))
+            conn.execute("UPDATE transacciones SET bloque_indice = ? WHERE id IN (SELECT id FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC LIMIT 500)", (indice,))
+            conn.commit()
+            RETO_ACTUAL = secrets.token_hex(16)
+            saldo = fmt_dun(obtener_saldo_dec(conn, mi_dir))
+            nuevo_circ = fmt_dun(suministro_total_dec(conn))
+            ultimos = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 5").fetchall()
+        finally:
+            conn.close()
+        html_movs = "".join([
+            f"<div class='fila'><div><b>Bloque #{b['indice']}</b><br><span style='font-size:11px;color:#64748b;'>Carril {html.escape(str(b['carril']))} • Dif {b['dificultad']}</span></div><div style='color:#10b981;font-weight:700;'>+{fmt_dun(b['recompensa'])} DUN</div></div>"
+            for b in ultimos
+        ])
+        return {"ok": True, "dun": saldo, "ganado": fmt_dun(recompensa), "altura": indice + 1, "dif": dif, "circ": nuevo_circ, "html_movs": html_movs}
+
+@app.route("/portal")
+def portal():
+    q = request.args.get("q", "").strip().lower()
+    res_busqueda = ""
+    if q:
+        conn_b = conectar_db()
+        try:
+            dir_b = q if not q.startswith("@") else ""
+            al_b = q if q.startswith("@") else "Sin alias"
+            if q.startswith("@"):
+                r = conn_b.execute("SELECT direccion FROM alias_directorio WHERE alias = ?", (q,)).fetchone()
+                dir_b = r["direccion"] if r else ""
+            else:
+                dir_b = request.args.get("q", "").strip()
+                r = conn_b.execute("SELECT alias FROM alias_directorio WHERE direccion = ?", (dir_b,)).fetchone()
+                if r:
+                    al_b = r["alias"]
+            if es_direccion_valida(dir_b):
+                s_b = fmt_dun(obtener_saldo_dec(conn_b, dir_b))
+                stk_r = conn_b.execute("SELECT monto_bloqueado FROM staking_usuarios WHERE direccion = ?", (dir_b,)).fetchone()
+                stk_b = fmt_dun(stk_r["monto_bloqueado"]) if stk_r else "0"
+                res_busqueda = f"<div style='background:#0b0e14;padding:12px;border-radius:12px;margin-bottom:14px;border:1px solid #38bdf8;'><b>{html.escape(al_b)}</b><br><span style='font-size:11px;color:#94a3b8;'>{html.escape(dir_b)}</span><br><b style='color:#10b981;'>Disponible: {s_b} DUN</b> • <b style='color:#a78bfa;'>Staking: {stk_b} DUN</b></div>"
+            else:
+                res_busqueda = "<div style='color:#ef4444;font-size:12px;margin-bottom:12px;'>Cuenta no encontrada.</div>"
+        finally:
+            conn_b.close()
+    conn = conectar_db()
+    try:
+        altura = conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
+        circ = fmt_dun(suministro_total_dec(conn))
+        g_stk = conn.execute("SELECT total_staked FROM estado_staking_global WHERE id = 1").fetchone()
+        total_stk = fmt_dun(g_stk["total_staked"]) if g_stk else "0"
+        ultimos = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 8").fetchall()
+    finally:
+        conn.close()
+    filas = "".join([f"<div class='fila'><span><b>#{b['indice']}</b> ({html.escape(str(b['carril']))})</span><span style='color:#10b981;'>+{fmt_dun(b['recompensa'])} DUN</span></div>" for b in ultimos])
+    cuerpo = f"<div class='app'><div class='top-bar'><div class='marca'><span class='punto'></span> Portal DUN</div><a href='/' class='pill'>← Wallet</a></div><div class='card'><h2 style='margin-top:0;'>Dinero Universal (DUN)</h2><p style='font-size:13px;color:#94a3b8;'>21,000,000 DUN maximos • Poscuantico ML-DSA-65 • Red P2P Autonoma.</p><a href='/descargar'><button class='btn'>⬇ DESCARGAR NODO OFICIAL (.ZIP)</button></a></div><div class='card'><div class='titulo'>Buscador (@Alias o Direccion)</div><form method='get' action='/portal' style='display:flex;gap:6px;margin-bottom:14px;'><input name='q' placeholder='Buscar @usuario o DUN1_...' style='margin:0;'><button type='submit' class='btn' style='width:auto;padding:0 16px;'>Buscar</button></form>{res_busqueda}<div class='titulo'>Red en Vivo ({altura} Bloques | {circ} DUN | {total_stk} DUN Staking)</div>{filas}</div></div>"
+    return HTML_BASE.replace("__CONTENIDO__", cuerpo)
+
+@app.route("/descargar")
+def descargar():
+    mem = io.BytesIO()
+    with zipfile.ZipFile(mem, "w", zipfile.ZIP_DEFLATED) as zf:
+        with open(__file__, "r", encoding="utf-8") as f:
+            zf.writestr("DUN_Final.py", f.read())
+        zf.writestr("iniciar_dun.bat", "@echo off\npip install flask mnemonic pqcrypto cryptography waitress requests\npython DUN_Final.py\npause\n")
+    mem.seek(0)
+    return send_file(mem, mimetype="application/zip", as_attachment=True, download_name="DUN_Node_Official.zip")
+
+@app.route("/crear_boveda", methods=["POST"])
+def crear_boveda():
+    if not es_localhost() or not validar_csrf():
+        return "Denegado", 403
+    pwd = request.form.get("password", "")
+    try:
+        derivar_clave_pbkdf2(pwd, b"test_len")
+    except ValueError:
+        return "Contraseña invalida", 400
+    sem = Mnemonic("english").generate(strength=256)
+    salt = os.urandom(16)
+    pub, priv = keygen()
+    dir_pub = "DUN1_" + hashlib.sha256(bytes(pub)).hexdigest()[:32]
+    sec = json.dumps({"semilla": sem, "pub": bytes(pub).hex(), "priv": bytes(priv).hex()}).encode()
+    cif = Fernet(derivar_clave_pbkdf2(pwd, salt)).encrypt(sec).decode()
+    with open(ARCHIVO_BOVEDA, "w") as f:
+        json.dump({"direccion_publica": dir_pub, "salt_hex": salt.hex(), "datos_cifrados": cif}, f, indent=4)
+    return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h2>Wallet Creada</h2><a href='/'><button class='btn'>ENTRAR</button></a></div></div>")
+
+@app.route("/alias", methods=["POST"])
+def reg_alias():
+    if not es_localhost() or not validar_csrf():
+        return "Denegado", 403
+    al = request.form.get("alias", "").strip().lower()
+    if not al.startswith("@"):
+        al = "@" + al
+    nombre_limpio = al[1:]
+    if len(nombre_limpio) < 3 or len(nombre_limpio) > 20 or not nombre_limpio.replace("_", "").isalnum():
+        return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Alias invalido (3-20 letras o numeros)</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 400
+    with open(ARCHIVO_BOVEDA, "r") as f:
+        mi_dir = json.load(f)["direccion_publica"]
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            if conn.execute("SELECT 1 FROM alias_directorio WHERE alias = ?", (al,)).fetchone():
+                return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h3 style='color:#ef4444;'>El usuario {html.escape(al)} ya existe</h3><a href='/'><button class='btn'>ELEGIR OTRO</button></a></div></div>"), 400
+            if conn.execute("SELECT 1 FROM alias_directorio WHERE direccion = ?", (mi_dir,)).fetchone():
+                return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Tu wallet ya tiene un @alias asignado</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 400
+            conn.execute("INSERT INTO alias_directorio (alias, direccion) VALUES (?, ?)", (al, mi_dir))
+            conn.commit()
+        finally:
+            conn.close()
+    return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#38bdf8;'>Usuario {html.escape(al)} Registrado!</h2><a href='/'><button class='btn'>VOLVER</button></a></div></div>")
+
+@app.route("/semilla", methods=["POST"])
+def ver_sem():
+    if not es_localhost() or not validar_csrf():
+        return "Denegado", 403
+    if boveda_bloqueada():
+        return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Boveda bloqueada 15 min</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 429
+    pwd = request.form.get("password", "")
+    with open(ARCHIVO_BOVEDA, "r") as f:
+        meta = json.load(f)
+    try:
+        datos = json.loads(Fernet(derivar_clave_pbkdf2(pwd, bytes.fromhex(meta["salt_hex"]))).decrypt(meta["datos_cifrados"].encode()).decode())
+        palabras = datos.get("semilla") or datos.get("semilla_24")
+        return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h3 style='color:#fbbf24;'>Tus 24 Palabras:</h3><div class='dir-box' style='color:#fde68a;font-size:13px;'>{html.escape(str(palabras))}</div><a href='/'><button class='btn'>OCULTAR</button></a></div></div>")
+    except Exception:
+        registrar_fallo_boveda()
+        return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Contraseña Incorrecta</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 403
+
+@app.route("/enviar", methods=["POST"])
+def enviar():
+    if not es_localhost() or not validar_csrf():
+        return "Denegado", 403
+    if boveda_bloqueada():
+        return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Boveda bloqueada 15 min</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 429
+    dest_raw = request.form.get("destino", "").strip().lower()
+    monto = validar_decimal_seguro(request.form.get("monto", ""))
+    pin = request.form.get("pin", "").strip()
+    pwd = request.form.get("password", "")
+    if not monto:
+        return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Monto invalido</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 400
+    if pin and (len(pin) != 4 or not pin.isdigit()):
+        return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>PIN debe ser 4 digitos</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 400
+    with open(ARCHIVO_BOVEDA, "r") as f:
+        meta = json.load(f)
+    mi_dir = meta["direccion_publica"]
+    try:
+        datos = json.loads(Fernet(derivar_clave_pbkdf2(pwd, bytes.fromhex(meta["salt_hex"]))).decrypt(meta["datos_cifrados"].encode()).decode())
+    except Exception:
+        registrar_fallo_boveda()
+        return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Contraseña Incorrecta</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 403
+    comision = calcular_comision_ultra_baja(monto)
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            if dest_raw.startswith("@"):
+                r = conn.execute("SELECT direccion FROM alias_directorio WHERE alias = ?", (dest_raw,)).fetchone()
+                dest = r["direccion"] if r else ""
+            else:
+                dest = request.form.get("destino", "").strip()
+            if not es_direccion_valida(dest) or dest == mi_dir or (monto + comision) > obtener_saldo_dec(conn, mi_dir):
+                return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Destino invalido o saldo insuficiente</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>")
+            if conn.execute("SELECT COUNT(*) FROM transacciones WHERE de = ? AND bloque_indice = -1", (mi_dir,)).fetchone()[0] >= 10:
+                return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Maximo 10 envios pendientes</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 429
+            tx_nonce = secrets.token_hex(16)
+            mensaje_canonico = f"{HASH_GENESIS_OFICIAL}:{tx_nonce}:{mi_dir}->{dest}:{str(monto)}:{str(comision)}"
+            tx_hash = hashlib.sha256(mensaje_canonico.encode()).hexdigest()
+            priv_h = datos.get("priv") or datos.get("llave_priv_hex")
+            firma = sign(bytes.fromhex(priv_h), mensaje_canonico.encode())
+            firma_y_pub = f"{datos['pub']}:{bytes(firma).hex()}"
+            if pin:
+                conn.execute("INSERT INTO pagos_protegidos VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'RETENIDO')",
+                             (secrets.token_hex(6), mi_dir, dest, str(monto), str(comision), hashlib.sha256(pin.encode()).hexdigest(), time.time()))
+            else:
+                conn.execute("INSERT INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (-1, ?, ?, ?, ?, ?, ?)",
+                             (mi_dir, dest, str(monto), str(comision), firma_y_pub, tx_hash))
+                difundir_tx_a_pares({"de": mi_dir, "para": dest, "dun": str(monto), "comision_dun": str(comision), "firma_pq": firma_y_pub, "tx_hash": tx_hash})
+            conn.commit()
+        finally:
+            conn.close()
+    return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#10b981;'>Pago de {fmt_dun(monto)} DUN Enviado!</h2><p style='font-size:12px;color:#94a3b8;'>Comision ({fmt_dun(comision)} DUN) destinada al Pool de Staking.</p><a href='/'><button class='btn'>LISTO</button></a></div></div>")
+
+print("=== DUN FINAL MAESTRO LIMPIO EN PUERTO 5000 ===")
+serve(app, host="0.0.0.0", port=int(os.environ.get("PUERTO_DUN", 5000)))
