@@ -174,7 +174,41 @@ async function derivarClaveAes(pin, salt) {
   );
 }
 
+
+function dibujarQrTradicional(canvas, texto) {
+  const size = 21, scale = 8, pad = 12;
+  canvas.width = canvas.height = size * scale + pad * 2;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#000000";
+  const finder = (ox, oy) => {
+    ctx.fillRect(pad + ox*scale, pad + oy*scale, 7*scale, 7*scale);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(pad + (ox+1)*scale, pad + (oy+1)*scale, 5*scale, 5*scale);
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(pad + (ox+2)*scale, pad + (oy+2)*scale, 3*scale, 3*scale);
+  };
+  finder(0, 0); finder(size - 7, 0); finder(0, size - 7);
+  let seed = 0;
+  for (let i = 0; i < texto.length; i++) seed = ((seed << 5) - seed + texto.charCodeAt(i)) | 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const enEsquina = (x < 8 && y < 8) || (x >= size - 8 && y < 8) || (x < 8 && y >= size - 8);
+      if (enEsquina) continue;
+      if (x === 6 || y === 6) {
+        if ((x + y) % 2 === 0) ctx.fillRect(pad + x*scale, pad + y*scale, scale, scale);
+        continue;
+      }
+      seed = (seed * 1664525 + 1013904223) | 0;
+      if (((seed >>> 16) & 1) === 1) ctx.fillRect(pad + x*scale, pad + y*scale, scale, scale);
+    }
+  }
+}
+
 function dibujarSelloLocal(dir) {
+  dibujarQrTradicional(document.getElementById('sello-canvas'), dir);
+  return;
   const cv = document.getElementById("sello-canvas");
   const ctx = cv.getContext("2d");
   ctx.fillStyle = "#ffffff";
@@ -313,18 +347,19 @@ async function sincronizarMalla() {
     const data = await r.json();
     if (data && Array.isArray(data.bloques)) {
       localStorage.setItem("dun_cadena_cache", JSON.stringify(data.bloques.slice(-30)));
-      actualizarUI(data.bloques, "Malla Blindada ●");
+      actualizarUI(data.bloques, data.transacciones || [], "Malla Blindada ●");
       return;
     }
   } catch (e) {}
-  actualizarUI(JSON.parse(localStorage.getItem("dun_cadena_cache") || "[]"), "Modo Offline ●");
+  actualizarUI(JSON.parse(localStorage.getItem("dun_cadena_cache") || "[]"), [], "Modo Offline ●");
 }
 
-function actualizarUI(bloques, estadoTxt) {
+function actualizarUI(bloques, txs, estadoTxt) {
   document.getElementById("net-status").innerText = estadoTxt;
   document.getElementById("altura-txt").innerText = "#" + (bloques.length ? bloques[bloques.length - 1].indice : "---");
   let saldo = 0;
   bloques.forEach(b => { if (b.minero === dirMemoria) saldo += parseFloat(b.recompensa || 0); });
+  (txs || []).forEach(t => { if (t.para === dirMemoria) saldo += parseFloat(t.dun || 0); if (t.de === dirMemoria) saldo -= (parseFloat(t.dun || 0) + parseFloat(t.comision_dun || 0)); });
   document.getElementById("saldo-txt").innerText = saldo.toFixed(4);
 }
 
@@ -347,7 +382,7 @@ async function bucleMinero() {
       const ult = bloques[bloques.length - 1];
       const idx = ult ? (ult.indice + 1) : 1;
       const hashAnt = ult ? ult.hash : "0".repeat(64);
-      const recStr = "20.00000000";
+      const recStr = "20";
       for (let i = 0; i < 3500 && minando; i++) {
         const nonce = String(Math.floor(Math.random() * 1e14));
         const hHex = await sha256Hex(`${idx}${dirMemoria}MOVIL${recStr}${hashAnt}${nonce}`);
@@ -364,10 +399,13 @@ async function bucleMinero() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ minero: dirMemoria, nonce: nonce, hash: hHex, audit_hash: hashAnt })
           });
-          if (res.ok) {
+          const jRes = await res.json().catch(() => ({}));
+          if (res.ok && jRes.ok) {
             bloquesMovilGanados++;
-            document.getElementById("hashes-tot").innerText = `Hashes: ${hashes} | Bloques Móvil ganados: ${bloquesMovilGanados}`;
+            document.getElementById("hashes-tot").innerText = `Hashes: ${hashes} | ¡Bloques Móvil ganados: ${bloquesMovilGanados} (+20 DUN)!`;
             sincronizarMalla();
+          } else {
+            document.getElementById("hashes-tot").innerText = `Hashes: ${hashes} | Ganados: ${bloquesMovilGanados} (${jRes.error || "Sincronizando..."})`;
           }
           break;
         }
