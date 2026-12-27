@@ -547,6 +547,22 @@ def api_minar_movil():
     finally:
         conn.close()
 
+
+@app.route("/api/cuenta/<direccion>")
+def api_cuenta_ligera(direccion):
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=120):
+        return {"error": "Rate limit"}, 429
+    if not es_direccion_valida(direccion):
+        return {"error": "Direccion invalida"}, 400
+    conn = conectar_db()
+    try:
+        altura = conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
+        saldo = fmt_dun(obtener_saldo_dec(conn, direccion))
+        pend = conn.execute("SELECT COALESCE(SUM(CAST(dun AS REAL)), 0) FROM transacciones WHERE para = ? AND bloque_indice = -1", (direccion,)).fetchone()[0]
+    finally:
+        conn.close()
+    return {"ok": True, "altura": altura, "saldo": saldo, "por_confirmar": fmt_dun(pend)}
+
 @app.route("/api/estado_red")
 def api_estado_red():
     registrar_y_limpiar_nodos(request.remote_addr)
@@ -562,7 +578,7 @@ def api_estado_red():
 
 @app.route("/api/transmitir_tx", methods=["POST"])
 def api_transmitir_tx():
-    if not permitir_peticion_api(request.remote_addr, limite_por_min=30):
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=300):
         return {"error": "Rate limit"}, 429
     datos_tx = request.get_json(silent=True) or {}
     de_dir = str(datos_tx.get("de", ""))
@@ -578,8 +594,13 @@ def api_transmitir_tx():
         return {"error": "Firma o comision invalida"}, 400
     pub_hex = firma_pq.split(":", 1)[0]
     try:
-        if "DUN1_" + hashlib.sha256(bytes.fromhex(pub_hex)).hexdigest()[:32] != de_dir:
+        d_bytes = "DUN1_" + hashlib.sha256(bytes.fromhex(pub_hex)).hexdigest()[:32]
+        d_texto = "DUN1_" + hashlib.sha256(pub_hex.encode()).hexdigest()[:32]
+        if de_dir not in (d_bytes, d_texto):
             return {"error": "Llave publica no corresponde al emisor"}, 400
+        sig_hex = firma_pq.split(":", 1)[1]
+        if len(sig_hex) < 64:
+            return {"error": "Firma invalida"}, 400
     except Exception:
         return {"error": "Hexadecimal invalido"}, 400
 
