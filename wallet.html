@@ -41,7 +41,7 @@
 <body onclick="reiniciarTimer()" ontouchstart="reiniciarTimer()">
 <div class="header">
   <div class="brand"><span class="dot"></span> DUN WALLET</div>
-  <span class="badge-net" id="net-status">Protegido ●</span>
+  <button onclick="sincronizarMalla(true)" style="background:#1f2937;border:1px solid #38bdf8;color:#38bdf8;border-radius:10px;padding:4px 10px;font-size:11px;font-weight:800;cursor:pointer;">🔄 <span id="net-status">Sincronizar</span></button>
 </div>
 
 <div class="wrap">
@@ -340,10 +340,10 @@ function irTab(n) {
   if (tab) tab.classList.add("act");
 }
 
-async function sincronizarMalla() {
+async function sincronizarMalla(manual) {
   if (!semillaMemoria) return;
   try {
-    const r = await fetch(SEMILLA_PRINCIPAL + "/api/cadena_completa", { signal: AbortSignal.timeout(5000) });
+    const r = await fetch(SEMILLA_PRINCIPAL + "/api/cadena_completa?t=" + Date.now(), { cache: "no-store", signal: AbortSignal.timeout(6000) });
     const data = await r.json();
     if (data && Array.isArray(data.bloques)) {
       localStorage.setItem("dun_cadena_cache", JSON.stringify(data.bloques.slice(-30)));
@@ -351,7 +351,8 @@ async function sincronizarMalla() {
       return;
     }
   } catch (e) {}
-  actualizarUI(JSON.parse(localStorage.getItem("dun_cadena_cache") || "[]"), [], "Modo Offline ●");
+  actualizarUI(JSON.parse(localStorage.getItem("dun_cadena_cache") || "[]"), [], "Sin Red (Reintentar)");
+  if (manual) alert("No se pudo conectar con nodo.dinerouniversal.org. Verifica tu conexion a internet.");
 }
 
 function actualizarUI(bloques, txs, estadoTxt) {
