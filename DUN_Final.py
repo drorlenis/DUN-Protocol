@@ -1,3 +1,6 @@
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 import io, base64
 try:
     import qrcode
@@ -622,10 +625,28 @@ def api_transmitir_tx():
         sig_hex = firma_pq.split(":", 1)[1]
         if len(sig_hex) < 64:
             return {"error": "Firma invalida"}, 400
-        if len(firma_pq) < 512 and sig_hex != hashlib.sha256(f"{pub_hex}:{tx_hash}".encode()).hexdigest():
-            return {"error": "Firma criptografica movil invalida"}, 400
-        if len(firma_pq) < 512 and sig_hex != hashlib.sha256(f"{pub_hex}:{tx_hash}".encode()).hexdigest():
-            return {"error": "Firma criptografica movil invalida"}, 400
+        if len(firma_pq) < 512:
+            if len(pub_hex) == 130 and pub_hex.startswith("04") and len(sig_hex) == 128:
+                try:
+                    pk = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), bytes.fromhex(pub_hex))
+                    r_int = int(sig_hex[:64], 16)
+                    s_int = int(sig_hex[64:], 16)
+                    pk.verify(encode_dss_signature(r_int, s_int), tx_hash.encode(), ec.ECDSA(hashes.SHA256()))
+                except Exception:
+                    return {"error": "Firma asimetrica ECDSA invalida"}, 400
+            elif sig_hex != hashlib.sha256(f"{pub_hex}:{tx_hash}".encode()).hexdigest():
+                return {"error": "Firma criptografica movil invalida"}, 400
+        if len(firma_pq) < 512:
+            if len(pub_hex) == 130 and pub_hex.startswith("04") and len(sig_hex) == 128:
+                try:
+                    pk = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), bytes.fromhex(pub_hex))
+                    r_int = int(sig_hex[:64], 16)
+                    s_int = int(sig_hex[64:], 16)
+                    pk.verify(encode_dss_signature(r_int, s_int), tx_hash.encode(), ec.ECDSA(hashes.SHA256()))
+                except Exception:
+                    return {"error": "Firma asimetrica ECDSA invalida"}, 400
+            elif sig_hex != hashlib.sha256(f"{pub_hex}:{tx_hash}".encode()).hexdigest():
+                return {"error": "Firma criptografica movil invalida"}, 400
     except Exception:
         return {"error": "Hexadecimal invalido"}, 400
 
