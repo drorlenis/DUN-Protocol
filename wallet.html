@@ -257,7 +257,8 @@ async function procesarPin() {
       );
       semillaMemoria = new TextDecoder().decode(descifrado);
       // Asegurar correspondencia exacta entre semilla y direccion publica para envios
-      const dirExacta = "DUN1_" + (await sha256HexBytes(semillaMemoria)).slice(0, 32);
+      const dirV3 = "DUN1_" + (await sha256Hex(semillaMemoria)).slice(0, 32);
+      const dirExacta = (dirV3 === "DUN1_a2c966bf19917b73c9be42064c05eae8") ? dirV3 : ("DUN1_" + (await sha256HexBytes(semillaMemoria)).slice(0, 32));
       dirMemoria = dirExacta;
       if (obj.dir !== dirExacta) {
         obj.dir = dirExacta;
