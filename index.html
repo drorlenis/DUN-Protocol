@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DUN — Dinero Universal | Red Descentralizada Poscuántica</title>
+<style>
+    :root { --bg: #090d16; --card: #111827; --border: #1f2937; --blue: #38bdf8; --green: #10b981; --purple: #a78bfa; --text: #f8fafc; --muted: #94a3b8; }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.6; }
+    nav { display: flex; justify-content: space-between; align-items: center; max-width: 1100px; margin: 0 auto; padding: 20px; border-bottom: 1px solid var(--border); }
+    .logo { font-size: 22px; font-weight: 900; display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; }
+    .dot { width: 12px; height: 12px; background: var(--green); border-radius: 50%; box-shadow: 0 0 12px var(--green); }
+    .nav-links { display: flex; gap: 20px; flex-wrap: wrap; }
+    .nav-links a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 600; }
+    .nav-links a:hover { color: var(--blue); }
+    .hero { text-align: center; max-width: 850px; margin: 60px auto; padding: 0 20px; }
+    .badge { display: inline-block; background: rgba(56,189,248,0.12); color: var(--blue); border: 1px solid rgba(56,189,248,0.3); padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 700; margin-bottom: 20px; }
+    h1 { font-size: 44px; line-height: 1.15; margin: 0 0 20px 0; font-weight: 900; }
+    .hero p { font-size: 18px; color: var(--muted); margin-bottom: 32px; }
+    .btns { display: flex; justify-content: center; gap: 16px; flex-wrap: wrap; }
+    .btn { padding: 15px 28px; border-radius: 14px; font-size: 15px; font-weight: 800; text-decoration: none; cursor: pointer; display: inline-block; }
+    .btn-primary { background: #2563eb; color: #fff; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-sec { background: var(--card); color: #fff; border: 1px solid var(--border); }
+    .btn-sec:hover { border-color: var(--blue); }
+    section { max-width: 1100px; margin: 70px auto; padding: 0 20px; }
+    h2 { font-size: 28px; margin-bottom: 12px; }
+    .sub { color: var(--muted); margin-bottom: 32px; font-size: 15px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 20px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 26px; }
+    .card h3 { margin-top: 0; font-size: 19px; }
+    .tag { font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 10px; display: inline-block; margin-bottom: 12px; }
+    table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 16px; overflow: hidden; border: 1px solid var(--border); }
+    th, td { padding: 16px; text-align: left; border-bottom: 1px solid var(--border); font-size: 14px; }
+    th { background: #161f33; color: var(--blue); font-weight: 700; }
+    .step { display: flex; gap: 16px; margin-bottom: 20px; align-items: flex-start; }
+    .num { background: #2563eb; color: #fff; width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; flex-shrink: 0; }
+    footer { text-align: center; padding: 40px 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; margin-top: 80px; }
+</style>
+</head>
+<body>
+
+<nav>
+    <a href="#" class="logo"><span class="dot"></span> DINERO UNIVERSAL (DUN)</a>
+    <div class="nav-links">
+        <a href="#como-funciona">Cómo Funciona</a>
+        <a href="#carriles">Minería 3 Carriles</a>
+        <a href="#staking">Staking Libre</a>
+        <a href="#whitepaper">Whitepaper</a>
+        <a href="#empezar">Descargar Nodo</a>
+    </div>
+</nav>
+
+<div class="hero">
+    <div class="badge">PROTOCOLO POSCUÁNTICO ML-DSA-65 • SUMINISTRO FIJO 21,000,000 DUN</div>
+    <h1>Dinero Universal libre, inclusivo y resistente a computadoras cuánticas</h1>
+    <p>Una red financiera de código abierto sin bancos, sin inflación oculta y diseñada para que cualquier persona pueda minar desde un teléfono, una computadora o un equipo ASIC.</p>
+    <div class="btns">
+        <a href="https://github.com" class="btn btn-primary">⬇ DESCARGAR NODO Y WALLET (.ZIP)</a>
+        <a href="#whitepaper" class="btn btn-sec">LEER DOCUMENTACIÓN TÉCNICA</a>
+    </div>
+</div>
+
+<section id="como-funciona">
+    <h2>¿Por qué existe Dinero Universal (DUN)?</h2>
+    <p class="sub">DUN toma la escasez matemática comprobada de Bitcoin (21 millones de unidades) y resuelve sus tres mayores desafíos modernos: la centralización minera, la amenaza cuántica y la dificultad de uso.</p>
+    <div class="grid-3">
+        <div class="card">
+            <span class="tag" style="background:rgba(16,185,129,0.15);color:#10b981;">ESCASEZ ABSOLUTA</span>
+            <h3>21,000,000 DUN Máximos</h3>
+            <p style="color:var(--muted);font-size:14px;">Emisión inicial de 50 DUN por ciclo con reducción a la mitad (Halving) cada 1,051,200 bloques (~4 años). Ningún gobierno o desarrollador puede imprimir monedas adicionales.</p>
+        </div>
+        <div class="card">
+            <span class="tag" style="background:rgba(56,189,248,0.15);color:#38bdf8;">SEGURIDAD FUTURA</span>
+            <h3>Criptografía Poscuántica</h3>
+            <p style="color:var(--muted);font-size:14px;">Mientras las redes tradicionales dependen de curvas elípticas vulnerables, DUN protege cada billetera con firmas digitales <b>ML-DSA-65 (NIST FIPS 204)</b> y bóvedas cifradas AES-256.</p>
+        </div>
+        <div class="card">
+            <span class="tag" style="background:rgba(167,139,250,0.15);color:#a78bfa;">USO COTIDIANO</span>
+            <h3>@Alias Únicos y Pagos con PIN</h3>
+            <p style="color:var(--muted);font-size:14px;">Envía dinero usando un nombre único como <b>@usuario</b> con comisión fija del <b>0.01%</b>. Incluye sistema Escrow con PIN de 4 dígitos y devolución automática en 24 horas si no se reclama.</p>
+        </div>
+    </div>
+</section>
+
+<section id="carriles">
+    <h2>Minería Inclusiva en 3 Carriles Independientes</h2>
+    <p class="sub">En las redes tradicionales, los grandes centros de datos expulsan a los usuarios comunes. DUN divide la emisión de cada bloque en 3 carriles aislados para que todos participen en igualdad de condiciones:</p>
+    <table>
+        <thead>
+            <tr>
+                <th>Carril de Minería</th>
+                <th>Dispositivos Compatibles</th>
+                <th>Participación</th>
+                <th>Recompensa Inicial</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><b>Carril 1: Móvil</b></td>
+                <td>Teléfonos inteligentes (Android / iOS)</td>
+                <td><b>40%</b></td>
+                <td style="color:var(--green);font-weight:700;">20 DUN por bloque</td>
+            </tr>
+            <tr>
+                <td><b>Carril 2: Computadora</b></td>
+                <td>PCs domésticas y Laptops</td>
+                <td><b>30%</b></td>
+                <td style="color:var(--green);font-weight:700;">15 DUN por bloque</td>
+            </tr>
+            <tr>
+                <td><b>Carril 3: Industrial</b></td>
+                <td>Equipos ASIC y Rigs de alto rendimiento</td>
+                <td><b>30%</b></td>
+                <td style="color:var(--green);font-weight:700;">15 DUN por bloque</td>
+            </tr>
+        </tbody>
+    </table>
+</section>
+
+<section id="staking">
+    <h2>Staking Libre Cero-Inflación</h2>
+    <div class="card">
+        <p style="margin-top:0;">En DUN, hacer staking <b>no genera monedas nuevas ni diluye el suministro</b>. El <b>100% de las comisiones reales (0.01%)</b> pagadas en cada transferencia se distribuyen proporcionalmente mediante un índice matemático O(1) entre quienes respaldan la liquidez de la red.</p>
+        <ul style="color:var(--muted);font-size:14px;">
+            <li><b>Sin candados de tiempo:</b> Puedes retirar tu capital parcial o totalmente en cualquier segundo.</li>
+            <li><b>Rendimiento real:</b> Tus recompensas provienen exclusivamente del uso real de la red, nunca de emisión artificial.</li>
+        </ul>
+    </div>
+</section>
+
+<section id="whitepaper">
+    <h2>Especificaciones Técnicas del Protocolo (Whitepaper v1.0)</h2>
+    <div class="card">
+        <table>
+            <tbody>
+                <tr><td><b>Identificador Génesis Oficial</b></td><td style="font-family:monospace;font-size:12px;color:var(--blue);">000e025e89d573a4863ec74c0c471a3635e9dc85d7e89637efd42b9c2acea32c</td></tr>
+                <tr><td><b>Algoritmo de Consenso</b></td><td>Prueba de Trabajo (SHA-256) con ajuste dinámico de dificultad y protección Anti-Time Warp</td></tr>
+                <tr><td><b>Firma Digital de Transacciones</b></td><td>ML-DSA-65 (Dilithium Poscuántico) + Nonce único vinculado al Génesis (Anti-Replay)</td></tr>
+                <tr><td><b>Finalidad de Cadena</b></td><td>Inmutable a partir de 10 confirmaciones (Deep Reorg Protection)</td></tr>
+                <tr><td><b>Comisión de Red</b></td><td>0.01% (mínimo 0.00001000 DUN) destinada íntegramente al Pool de Staking</td></tr>
+                <tr><td><b>Código Fuente</b></td><td>100% Auditado, Abierto y Verificable en GitHub</td></tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section id="empezar">
+    <h2>Cómo Empezar en 3 Pasos</h2>
+    <div class="card">
+        <div class="step">
+            <div class="num">1</div>
+            <div><b>Descarga el Nodo Oficial:</b> Haz clic en el botón de descarga para obtener el paquete oficial desde GitHub y descomprímelo en tu computadora.</div>
+        </div>
+        <div class="step">
+            <div class="num">2</div>
+            <div><b>Ejecuta el Instalador Automático:</b> Haz doble clic en <code>iniciar_dun.bat</code> (en Windows) o ejecuta <code>python DUN_Final.py</code>. Se abrirá tu billetera local en <code>http://127.0.0.1:5000</code>.</div>
+        </div>
+        <div class="step">
+            <div class="num">3</div>
+            <div><b>Crea tu Bóveda y Respalda tus 24 Palabras:</b> Elige tu contraseña maestra, anota tus 24 palabras secretas y reclama tu <code>@alias</code> único para empezar a minar o recibir pagos al instante.</div>
+        </div>
+    </div>
+</section>
+
+<footer>
+    Dinero Universal (DUN) • Protocolo Descentralizado de Código Abierto • Sin Entidad Central
+</footer>
+
+</body>
+</html>
