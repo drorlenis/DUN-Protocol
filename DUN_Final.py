@@ -19,6 +19,7 @@ from cryptography.fernet import Fernet
 from flask import Flask, request, send_file
 from mnemonic import Mnemonic
 from pqcrypto.sign.ml_dsa_65 import keygen, sign, verify
+
 from waitress import serve
 
 app = Flask(__name__)
@@ -29,7 +30,7 @@ ARCHIVO_BOVEDA = "boveda_soberana_dun.enc"
 ARCHIVO_PARES = "pares_dun.json"
 
 # Lista abierta de nodos semilla (IPs publicas o direcciones .onion gratuitas de Tor)
-NODOS_SEMILLA_DUN = ["https://3ddd471f37c281.app.lhr.life"]
+NODOS_SEMILLA_DUN = ["https://2a354b356088f7.app.lhr.life"]
 HASH_GENESIS_OFICIAL = "000e025e89d573a4863ec74c0c471a3635e9dc85d7e89637efd42b9c2acea32c"
 
 # Reglas monetarias inmutables del protocolo DUN
