@@ -1,3 +1,10 @@
+import io, base64
+try:
+    import qrcode
+    from PIL import Image
+    TIENE_QR = True
+except Exception:
+    TIENE_QR = False
 import base64
 import hashlib
 import html
@@ -522,6 +529,10 @@ def api_minar_movil():
         if h_real != h_cliente or not h_real.startswith("00"):
             return {"error": "Hash PoW movil no valido"}, 400
         if str(datos.get("audit_hash", "")) != hash_ant:
+            return {"error": "Prueba de servicio invalida"}, 400
+        ult_movil = conn.execute("SELECT timestamp FROM bloques WHERE carril = 'MOVIL' AND minero = ? ORDER BY indice DESC LIMIT 1", (minero,)).fetchone()
+        if ult_movil and (time.time() - float(ult_movil["timestamp"])) < 15.0:
+            return {"error": "Cooldown carril movil activo (15s)"}, 429
             return {"error": "Hash PoW no valido"}, 400
         ts_ahora = time.time()
         if ts_ahora <= float(ult["timestamp"]):
@@ -788,6 +799,7 @@ def inicio():
         {escrow_html}
         <div id="p-recibir" class="panel" style="text-align:center;">
             <div class="titulo">Tu Direccion Publica</div>
+            <div style="background:#fff;padding:12px;border-radius:16px;display:inline-block;margin:10px 0;"><img width="170" height="170" src="data:image/png;base64,{base64.b64encode((lambda b: (qrcode.make(mi_dir).save(b, format="PNG"), b.getvalue())[1])(io.BytesIO())).decode()}"></div>
             <div class="dir-box">{html.escape(mi_dir)}</div>
             <button class="btn" onclick="navigator.clipboard.writeText('{html.escape(mi_dir)}');alert('Copiado')">COPIAR DIRECCION</button>
         </div>
