@@ -934,7 +934,13 @@ def inicio():
             </div>
             <form action="/hacer_staking" method="post">
                 <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
-                <input name="monto_stk" type="number" step="0.00000001" placeholder="Cantidad a depositar (Minimo 1 DUN)" required>
+                <input id="input-stk" name="monto_stk" type="number" step="0.00000001" placeholder="Cantidad a depositar (Minimo 1 DUN)" required>
+                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px;">
+                    <button type="button" onclick="setPctStk(0.25)" style="background:#1e293b;color:#a78bfa;border:1px solid #4c1d95;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">25%</button>
+                    <button type="button" onclick="setPctStk(0.50)" style="background:#1e293b;color:#a78bfa;border:1px solid #4c1d95;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">50%</button>
+                    <button type="button" onclick="setPctStk(0.75)" style="background:#1e293b;color:#a78bfa;border:1px solid #4c1d95;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">75%</button>
+                    <button type="button" onclick="setPctStk(1.00)" style="background:#1e293b;color:#a78bfa;border:1px solid #4c1d95;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">100%</button>
+                </div>
                 <button type="submit" class="btn morado">DEPOSITAR EN STAKING</button>
             </form>
             {retiro_html}
@@ -1001,6 +1007,14 @@ def inicio():
     </div>
     <script>
         var saldoActualNum = parseFloat("{mi_dun}") || 0;
+        function setPctStk(pct) {{
+            if (saldoActualNum <= 0) {{
+                document.getElementById('input-stk').value = "0";
+                return;
+            }}
+            var val = (saldoActualNum * pct).toFixed(8).replace(/\.?0+$/, "");
+            document.getElementById('input-stk').value = val;
+        }}
         function ponerMax() {{
             if (saldoActualNum <= 0.00001) {{
                 document.getElementById('input-monto').value = "0";
