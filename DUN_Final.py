@@ -685,7 +685,7 @@ def api_transmitir_tx():
                          (de_dir, para_dir, str(monto_dec), str(fee_dec), firma_pq, tx_hash))
             conn.commit()
         except sqlite3.IntegrityError:
-            return {"ok": True, "msg": "Ya en mempool"}
+            return {"error": "Transaccion duplicada (Replay bloqueado)"}, 409
         finally:
             conn.close()
     return {"ok": True}
@@ -1223,7 +1223,8 @@ def minar_auto():
     encontrado = False
     hash_b = ""
     nonce = 0
-    for n in range(40000):
+    inicio_n = secrets.randbelow(10**12)
+    for n in range(inicio_n, inicio_n + 120000):
         h = hashlib.sha256(f"{indice}{mi_dir}{carril}{rec_str}{hash_ant}{n}".encode()).hexdigest()
         if h.startswith(objetivo):
             nonce = n
