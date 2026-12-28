@@ -133,7 +133,7 @@ def explorer_completo():
         filas_stk = ""
         for idx, s in enumerate(stakers, 1):
             dir_s = s["direccion"]
-            etiqueta = f"<b>@{html.escape(aliases[dir_s])}</b> ({dir_s[:10]}...)" if dir_s in aliases else f"<code>{dir_s[:18]}...</code>"
+            etiqueta = f"<b>{html.escape(aliases[dir_s])}</b> ({dir_s[:10]}...)" if dir_s in aliases else f"<code>{dir_s[:18]}...</code>"
             pct_s = round((s["stk"] / tot_staking) * 100, 2) if tot_staking > 0 else 0
             filas_stk += f"<tr><td>#{idx}</td><td>{etiqueta}</td><td><b>{s['stk']:.4f} DUN</b></td><td style='color:#10b981;'>{pct_s}% del Pool</td></tr>"
         if not filas_stk:
