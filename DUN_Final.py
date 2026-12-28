@@ -319,10 +319,12 @@ def derivar_direccion_desde_pub(pub_bytes):
 
 def sincronizar_con_pares():
     while True:
-        time.sleep(15)
+        time.sleep(5)
         for nodo_url in cargar_pares():
             try:
-                resp = requests.get(f"{nodo_url}/api/cadena_completa", timeout=8, stream=True)
+                mi_url_pub = os.environ.get("URL_NODO_PUBLICO", "").strip()
+                hdrs = {"X-Nodo-Origen": mi_url_pub} if mi_url_pub else {}
+                resp = requests.get(f"{nodo_url}/api/cadena_completa", headers=hdrs, timeout=8, stream=True)
                 if resp.status_code != 200:
                     continue
                 crudo = resp.raw.read(50 * 1024 * 1024 + 1)
@@ -359,6 +361,9 @@ def sincronizar_con_pares():
                                              (t["bloque_indice"], t["de"], t["para"], t["dun"], t["comision_dun"], t["firma_pq"], t.get("tx_hash")))
                             for al in alias_remotos:
                                 conn.execute("INSERT OR IGNORE INTO alias_directorio VALUES (?, ?)", (al["alias"], al["direccion"]))
+                            for mp in paquete.get("mempool", []):
+                                if mp.get("tx_hash") and mp.get("de") != "CAJA_COMISIONES_RED":
+                                    conn.execute("INSERT OR IGNORE INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (-1, ?, ?, ?, ?, ?, ?)", (mp["de"], mp["para"], mp["dun"], mp["comision_dun"], mp["firma_pq"], mp["tx_hash"]))
                             conn.commit()
                     finally:
                         conn.close()
@@ -684,6 +689,7 @@ def api_transmitir_tx():
             conn.execute("INSERT INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (-1, ?, ?, ?, ?, ?, ?)",
                          (de_dir, para_dir, str(monto_dec), str(fee_dec), firma_pq, tx_hash))
             conn.commit()
+            difundir_tx_a_pares(datos_tx)
         except sqlite3.IntegrityError:
             return {"error": "Transaccion duplicada (Replay bloqueado)"}, 409
         finally:
@@ -794,9 +800,10 @@ def api_cadena_completa():
         bloques = [dict(r) for r in conn.execute("SELECT * FROM bloques ORDER BY indice ASC").fetchall()]
         txs = [dict(r) for r in conn.execute("SELECT * FROM transacciones WHERE bloque_indice >= 0 ORDER BY id ASC").fetchall()]
         alias = [dict(r) for r in conn.execute("SELECT * FROM alias_directorio").fetchall()]
+        mempool = [dict(r) for r in conn.execute("SELECT * FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC LIMIT 500").fetchall()]
     finally:
         conn.close()
-    return {"bloques": bloques, "transacciones": txs, "alias": alias, "pares": cargar_pares()}
+    return {"bloques": bloques, "transacciones": txs, "mempool": mempool, "alias": alias, "pares": cargar_pares()}
 
 @app.route("/")
 def inicio():
@@ -1022,7 +1029,7 @@ def inicio():
                 document.getElementById('input-stk').value = "0";
                 return;
             }}
-            var val = (saldoActualNum * pct).toFixed(8).replace(/\.?0+$/, "");
+            var val = (saldoActualNum * pct).toFixed(8).replace(/\\.?0+$/, "");
             document.getElementById('input-stk').value = val;
         }}
         function ponerMax() {{
@@ -1032,8 +1039,8 @@ def inicio():
             }}
             var fee = Math.max(saldoActualNum * 0.0001, 0.00001);
             var maxEnvio = Math.max(0, saldoActualNum - fee);
-            document.getElementById('input-monto').value = maxEnvio.toFixed(8).replace(/\.?0+$/, "");
-            document.getElementById('preview-fee').innerText = "Comision exacta incluida: " + fee.toFixed(8).replace(/\.?0+$/, "") + " DUN";
+            document.getElementById('input-monto').value = maxEnvio.toFixed(8).replace(/\\.?0+$/, "");
+            document.getElementById('preview-fee').innerText = "Comision exacta incluida: " + fee.toFixed(8).replace(/\\.?0+$/, "") + " DUN";
         }}
         function ver(id) {{
             ['p-enviar','p-recibir','p-minar','p-staking','p-llaves'].forEach(x => {{
