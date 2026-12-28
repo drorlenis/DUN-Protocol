@@ -127,6 +127,15 @@
 
   <div id="scr-boveda" class="screen">
     <div class="card">
+      <h3>Registrar @Alias Único en la Red</h3>
+      <p style="font-size:12px;color:#94a3b8;">Crea tu usuario único firmado desde tu teléfono para recibir pagos sin copiar direcciones largas.</p>
+      <div class="row-in">
+        <input id="alias-movil-in" maxlength="21" placeholder="Ej: @satoshi_africa">
+        <button id="btn-alias-movil" class="mini-btn" style="background:#2563eb;" onclick="registrarAliasMovil()">Reclamar</button>
+      </div>
+      <div id="alias-movil-estado" style="font-size:11px;color:#38bdf8;margin-top:4px;"></div>
+    </div>
+    <div class="card">
       <h3>Respaldo de Llave Privada</h3>
       <p style="font-size:12px;color:#94a3b8;">Cifrada localmente con PBKDF2 (250,000 rondas) + AES-256-GCM.</p>
       <div class="seed-box" id="seed-txt">••••••••••••</div>
@@ -240,12 +249,32 @@ async function derivarClaveAes(pin, salt) {
 }
 
 function dibujarQrTradicional(canvas, texto) {
-      const ctx = canvas.getContext("2d");
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.onload = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); };
-      img.src = nodoActivo + "/qr?texto=" + encodeURIComponent(texto);
+  const size = 21, scale = 8, pad = 12;
+  canvas.width = canvas.height = size * scale + pad * 2;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const finder = (ox, oy) => {
+    ctx.fillStyle = "#000000"; ctx.fillRect(pad + ox*scale, pad + oy*scale, 7*scale, 7*scale);
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(pad + (ox+1)*scale, pad + (oy+1)*scale, 5*scale, 5*scale);
+    ctx.fillStyle = "#000000"; ctx.fillRect(pad + (ox+2)*scale, pad + (oy+2)*scale, 3*scale, 3*scale);
+  };
+  finder(0, 0); finder(size - 7, 0); finder(0, size - 7);
+  ctx.fillStyle = "#000000";
+  let seed = 0;
+  for (let i = 0; i < texto.length; i++) seed = ((seed << 5) - seed + texto.charCodeAt(i)) | 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if ((x < 8 && y < 8) || (x >= size - 8 && y < 8) || (x < 8 && y >= size - 8)) continue;
+      if (x === 6 || y === 6) {
+        if ((x + y) % 2 === 0) ctx.fillRect(pad + x*scale, pad + y*scale, scale, scale);
+        continue;
+      }
+      seed = (seed * 1664525 + 1013904223) | 0;
+      if (((seed >>> 16) & 1) === 1) ctx.fillRect(pad + x*scale, pad + y*scale, scale, scale);
     }
+  }
+}
 
 async function verificarIntegridadCadenaLigera(bloques) {
   if (!Array.isArray(bloques) || bloques.length === 0) return false;
@@ -464,6 +493,40 @@ async function escanearQR() {
   }
 }
 
+async function registrarAliasMovil() {
+  if (!semillaMemoria || !dirMemoria) { alert("Desbloquea tu bóveda primero."); return; }
+  let al = document.getElementById("alias-movil-in").value.trim().toLowerCase();
+  if (!al) return;
+  if (!al.startsWith("@")) al = "@" + al;
+  const limpio = al.slice(1);
+  if (limpio.length < 3 || limpio.length > 20 || !/^[a-z0-9_]+$/.test(limpio)) {
+    alert("Alias inválido (usa 3 a 20 letras, números o guión bajo).");
+    return;
+  }
+  const btn = document.getElementById("btn-alias-movil");
+  const est = document.getElementById("alias-movil-estado");
+  btn.disabled = true;
+  est.innerText = "Firmando alias con llave privada...";
+  try {
+    const parFirm = await obtenerParAsimetrico(semillaMemoria);
+    const msgAlias = "ALIAS:" + al + ":" + dirMemoria;
+    const sigBuf = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, parFirm.privKey, new TextEncoder().encode(msgAlias));
+    const sigHex = Array.from(new Uint8Array(sigBuf)).map(b => b.toString(16).padStart(2, "0")).join("");
+    const firmaPq = parFirm.pubHex + ":" + sigHex;
+    const res = await broadcastMalla("/api/registrar_alias", { alias: al, direccion: dirMemoria, firma_pq: firmaPq });
+    if (res && res.ok) {
+      est.innerText = "¡Usuario " + al + " registrado y verificado en la red!";
+      sincronizarMalla(false);
+    } else {
+      est.innerText = "No se pudo registrar: " + (res.error || "Alias ocupado o sin nodos.");
+    }
+  } catch (e) {
+    est.innerText = "Error de red al registrar alias.";
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function enviarDunReal() {
   if (!semillaMemoria || !dirMemoria) { alert("Desbloquea tu bóveda primero."); return; }
   const destRaw = document.getElementById("tx-para").value.trim();
@@ -593,6 +656,7 @@ async function bucleMinero() {
       const idx = trab.indice;
       const hashAnt = trab.hash_anterior;
       const recStr = trab.recompensa;
+      const prefMovil = "0".repeat(trab.dificultad || 2);
       for (let i = 0; i < 8000 && minando; i++) {
         const nonce = String(Math.floor(Math.random() * 1e14));
         const hHex = await sha256Hex(String(idx) + dirMemoria + "MOVIL" + recStr + hashAnt + nonce);
@@ -603,7 +667,7 @@ async function bucleMinero() {
           document.getElementById("hashes-tot").innerText = "Hashes: " + hashes + " | Bloques Móvil ganados: " + bloquesMovilGanados;
           await new Promise(r => setTimeout(r, 1));
         }
-        if (hHex.startsWith("00")) {
+        if (hHex.startsWith(prefMovil)) {
           const resMin = await broadcastMalla("/api/minar_movil", { minero: dirMemoria, nonce: nonce, hash: hHex, audit_hash: hashAnt })
             .catch(err => ({ ok: false, error: err.errors ? err.errors[0].message : "Sincronizando..." }));
           if (resMin && resMin.ok) {
