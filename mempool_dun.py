@@ -81,7 +81,7 @@ def explorer_completo():
     # Buscador universal
     res_busqueda = ""
     if q:
-        conn = sqlite3.connect(DB_PATH)
+        sqlite3.connect(DB_PATH, timeout=15
         conn.row_factory = sqlite3.Row
         if q.isdigit():
             b_enc = conn.execute("SELECT * FROM bloques WHERE indice = ?", (int(q),)).fetchone()
