@@ -46,7 +46,7 @@ def explorer_completo():
     bloques, pendientes, confirmadas, tot_circ, tot_fees_hist, carriles, stakers, tot_staking, aliases, pares = consultar_db()
 
     altura = bloques[0]["indice"] if bloques else 0
-    dif = bloques[0]["dificultad"] if bloques else 64
+    dif = bloques[0]["dificultad"] if bloques else 3
     halving_cada = 1051200
     bloques_faltan = halving_cada - (altura % halving_cada)
     pct_halving = round(((altura % halving_cada) / halving_cada) * 100, 2)
