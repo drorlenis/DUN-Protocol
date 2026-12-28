@@ -71,7 +71,7 @@ def aplicar_cabeceras_seguridad(response):
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Content-Security-Policy"] = "default-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;"
     origen = request.headers.get("Origin", "")
-    if origen in ["https://dinerouniversal.org", "http://127.0.0.1:5000", "http://127.0.0.1:5001"]:
+    if origen in ["https://dinerouniversal.org", "http://127.0.0.1:5000", "http://127.0.0.1:5001"] or origen.startswith("http://192.168.") or origen.startswith("http://10."):
         response.headers["Access-Control-Allow-Origin"] = origen
         response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Nodo-Origen"
         response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
@@ -156,10 +156,17 @@ def permitir_peticion_api(ip, limite_por_min=15):
     return True
 
 def conectar_db():
-    conn = sqlite3.connect(ARCHIVO_DB, check_same_thread=False)
+    falta = not os.path.exists(ARCHIVO_DB)
+    conn = sqlite3.connect(ARCHIVO_DB, timeout=30.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA synchronous=FULL;")
+    conn.execute("PRAGMA synchronous=NORMAL;")
+    conn.execute("PRAGMA busy_timeout=30000;")
+    if falta:
+        conn.close()
+        inicializar_db()
+        conn = sqlite3.connect(ARCHIVO_DB, timeout=30.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
     return conn
 
 def inicializar_db():
@@ -211,7 +218,7 @@ def verificar_lista_bloques(bloques):
     if not bloques or bloques[0]["hash"] != HASH_GENESIS_OFICIAL:
         return False
     suministro_acum = Decimal("50")
-    ahora_limite = time.time() + 120
+    ahora_limite = time.time() + 15
     for i in range(1, len(bloques)):
         a, ant = bloques[i], bloques[i - 1]
         if a["indice"] != i or a["hash_anterior"] != ant["hash"] or float(a["timestamp"]) <= float(ant["timestamp"]):
@@ -306,6 +313,9 @@ def difundir_tx_a_pares(payload_tx):
             except Exception:
                 pass
     threading.Thread(target=_enviar_bg, daemon=True).start()
+
+def derivar_direccion_desde_pub(pub_bytes):
+    return "DUN1_" + hashlib.sha256(pub_bytes).hexdigest()[:32]
 
 def sincronizar_con_pares():
     while True:
@@ -1244,6 +1254,35 @@ def minar_auto():
         for b in ultimos
     ])
     return {"ok": True, "dun": saldo, "ganado": res["recompensa"], "altura": res["indice"] + 1, "dif": res["dif"], "circ": nuevo_circ, "html_movs": html_movs}
+
+@app.route("/api/anunciar_nodo", methods=["POST", "OPTIONS"])
+def api_anunciar_nodo():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=30):
+        return {"error": "Rate limit"}, 429
+    datos = request.get_json(silent=True) or {}
+    url_nodo = str(datos.get("url", "")).strip().rstrip("/")
+    if not es_par_seguro(url_nodo):
+        return {"error": "URL de nodo no valida o privada"}, 400
+    try:
+        r = requests.get(f"{url_nodo}/api/estado_red", timeout=4)
+        if r.status_code == 200 and r.json().get("protocolo") == "DUN_v1_POST_QUANTUM":
+            guardar_par(url_nodo)
+            return {"ok": True, "pares": cargar_pares()[:20]}
+    except Exception:
+        pass
+    return {"error": "Nodo no responde al protocolo DUN"}, 400
+
+@app.route("/movil")
+def app_movil_nodo():
+    ruta_w = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wallet.html")
+    if not os.path.exists(ruta_w):
+        ruta_w = r"C:\Users\drorl\DUN_Android\wallet.html"
+    if os.path.exists(ruta_w):
+        with open(ruta_w, "r", encoding="utf-8") as fw:
+            return fw.read()
+    return "wallet.html no encontrado", 404
 
 @app.route("/portal")
 def portal():

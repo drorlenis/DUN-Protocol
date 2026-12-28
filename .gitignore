@@ -4,6 +4,10 @@
 *.db-shm
 pares_dun.json
 __pycache__/
+*.bak
+*.tmp
+*.log
+*.pyc
 .env
 venv/
 env/

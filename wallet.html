@@ -209,6 +209,44 @@ function agregarNodoCustom() {
   sincronizarMalla(true);
 }
 
+function absorberParesRemotos(listaPares) {
+  if (!Array.isArray(listaPares)) return;
+  let guardados = [];
+  try { guardados = JSON.parse(localStorage.getItem("dun_pares_seguros") || "[]"); } catch (e) {}
+  let cambio = false;
+  for (const p of listaPares) {
+    if (typeof p === "string" && esUrlNodoSegura(p) && !guardados.includes(p)) { guardados.push(p); cambio = true; }
+  }
+  if (cambio) localStorage.setItem("dun_pares_seguros", JSON.stringify(guardados.slice(0, 40)));
+}
+
+async function seleccionarNodoMasCercano() {
+  const candidatos = obtenerPoolNodos().slice(0, 8);
+  const pruebas = candidatos.map(async base => {
+    const t0 = performance.now();
+    const ctrl = new AbortController();
+    const idT = setTimeout(() => ctrl.abort(), 3500);
+    try {
+      const r = await fetch(base + "/api/estado_red", { signal: ctrl.signal });
+      clearTimeout(idT);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const d = await r.json();
+      if (d && d.protocolo === "DUN_v1_POST_QUANTUM") return { base, ms: Math.round(performance.now() - t0) };
+    } catch (e) { clearTimeout(idT); }
+    return null;
+  });
+  const res = (await Promise.all(pruebas)).filter(Boolean).sort((a, b) => a.ms - b.ms);
+  if (res.length > 0) {
+    nodoActivo = res[0].base;
+    let guardados = [];
+    try { guardados = JSON.parse(localStorage.getItem("dun_pares_seguros") || "[]"); } catch (e) {}
+    guardados = [nodoActivo, ...guardados.filter(u => u !== nodoActivo)].slice(0, 40);
+    localStorage.setItem("dun_pares_seguros", JSON.stringify(guardados));
+    const el = document.getElementById("nodo-activo-txt");
+    if (el) el.innerText = nodoActivo.replace(/^https?:\/\//, "") + " (" + res[0].ms + " ms)";
+  }
+}
+
 function obtenerPoolNodos() {
   let guardados = [];
   try { guardados = JSON.parse(localStorage.getItem("dun_pares_seguros") || "[]"); } catch (e) {}
@@ -617,8 +655,10 @@ function irTab(n) {
 async function sincronizarMalla(manual) {
   if (!semillaMemoria) return;
   try {
+    await seleccionarNodoMasCercano();
     const res = await fetchMallaConsenso("/api/cadena_completa");
     const data = res.data;
+    if (data && data.pares) absorberParesRemotos(data.pares);
     if (data && Array.isArray(data.bloques)) {
       if (Array.isArray(data.pares)) {
         const nuevos = data.pares.filter(esUrlNodoSegura);
