@@ -4,3 +4,9 @@
 *.db-shm
 pares_dun.json
 __pycache__/
+.env
+venv/
+env/
+.vscode/
+Thumbs.db
+.DS_Store

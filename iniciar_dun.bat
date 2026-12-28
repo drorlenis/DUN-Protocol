@@ -1,6 +1,6 @@
-@echo off
-title NODO DINERO UNIVERSAL (DUN)
-pip install -r requirements.txt >nul 2>&1
-start "Explorador Mempool" /MIN python mempool_dun.py
-start "" http://127.0.0 DUN_Final.py
-pause
+@echo off
+pip install -r requirements.txt
+start "DUN Mempool" python mempool_dun.py
+start "DUN Nodo" python DUN_Final.py
+timeout /t 3 /nobreak >nul
+start http://127.0.0.1:5000

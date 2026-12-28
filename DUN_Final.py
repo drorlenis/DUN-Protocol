@@ -1,7 +1,6 @@
-from cryptography.hazmat.primitives import hashes
+﻿from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
-import io, base64
 try:
     import qrcode
     from PIL import Image
@@ -70,7 +69,12 @@ def aplicar_cabeceras_seguridad(response):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
-    response.headers["Content-Security-Policy"] = "default-src 'self' 'unsafe-inline'; img-src 'self' data:;"
+    response.headers["Content-Security-Policy"] = "default-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;"
+    origen = request.headers.get("Origin", "")
+    if origen in ["https://dinerouniversal.org", "http://127.0.0.1:5000", "http://127.0.0.1:5001"]:
+        response.headers["Access-Control-Allow-Origin"] = origen
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Nodo-Origen"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
     return response
 
 def fmt_dun(valor):
@@ -196,7 +200,7 @@ def inicializar_db():
         c.execute("INSERT OR IGNORE INTO estado_staking_global VALUES (1, '0', '0', '0')")
         if c.execute("SELECT COUNT(*) FROM bloques").fetchone()[0] == 0:
             c.execute("INSERT INTO bloques VALUES (0, ?, 'GENESIS_DUN', 'GENESIS', '50', '0', 3, ?, '0', ?)",
-                      (time.time(), "0" * 64, HASH_GENESIS_OFICIAL))
+                      (1735300000.0, "0" * 64, HASH_GENESIS_OFICIAL))
         conn.commit()
     finally:
         conn.close()
@@ -226,7 +230,8 @@ def verificar_lista_bloques(bloques):
         except Exception:
             return False
         rec = hashlib.sha256(f"{a['indice']}{a['minero']}{a['carril']}{a['recompensa']}{a['hash_anterior']}{a['nonce']}".encode()).hexdigest()
-        pref_req = "00" if a.get("carril") == "MOVIL" else "000"
+        dif_b = int(a.get("dificultad", 2 if a.get("carril") == "MOVIL" else 3))
+        pref_req = "0" * min(max(dif_b, 2), 64)
         if a["hash"] != rec or not rec.startswith(pref_req):
             return False
     return True
@@ -275,6 +280,24 @@ def auditar_integridad():
 
 auditar_integridad()
 
+def difundir_bloque_a_pares(bloque_dict):
+    def _enviar_bg():
+        for url in cargar_pares():
+            try:
+                requests.post(f"{url}/api/nuevo_bloque", json=bloque_dict, timeout=4)
+            except Exception:
+                pass
+    threading.Thread(target=_enviar_bg, daemon=True).start()
+
+def difundir_alias_a_pares(payload_alias):
+    def _enviar_bg():
+        for url in cargar_pares():
+            try:
+                requests.post(f"{url}/api/registrar_alias", json=payload_alias, timeout=4)
+            except Exception:
+                pass
+    threading.Thread(target=_enviar_bg, daemon=True).start()
+
 def difundir_tx_a_pares(payload_tx):
     def _enviar_bg():
         for url in cargar_pares():
@@ -320,6 +343,8 @@ def sincronizar_con_pares():
                                               b["comisiones_dun"], b["dificultad"], b["hash_anterior"], b["nonce"], b["hash"]))
                             conn.execute("DELETE FROM transacciones WHERE bloque_indice >= 0")
                             for t in txs_remotas:
+                                if t.get("tx_hash"):
+                                    conn.execute("DELETE FROM transacciones WHERE tx_hash = ?", (t.get("tx_hash"),))
                                 conn.execute("INSERT INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
                                              (t["bloque_indice"], t["de"], t["para"], t["dun"], t["comision_dun"], t["firma_pq"], t.get("tx_hash")))
                             for al in alias_remotos:
@@ -405,26 +430,30 @@ def derivar_clave_pbkdf2(password, salt_bytes):
     dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt_bytes, 600000, dklen=32)
     return base64.urlsafe_b64encode(dk)
 
-def calcular_dificultad(conn):
-    base = 3 + int(math.log(contar_nodos(), 10))
-    ultimos = conn.execute("SELECT timestamp, dificultad FROM bloques ORDER BY indice DESC LIMIT 5").fetchall()
+def calcular_dificultad(conn, carril="PC"):
+    if carril == "MOVIL":
+        base, tope = 2, 4
+    else:
+        base, tope = 3 + int(math.log(contar_nodos(), 10)), 64
+    ultimos = conn.execute("SELECT timestamp, dificultad FROM bloques WHERE carril = ? ORDER BY indice DESC LIMIT 5", (carril,)).fetchall()
     if len(ultimos) < 5:
-        return base
-    t_real = ultimos[0]["timestamp"] - ultimos[-1]["timestamp"]
+        return min(base, tope)
+    t_real = float(ultimos[0]["timestamp"]) - float(ultimos[-1]["timestamp"])
     t_esp = TIEMPO_OBJETIVO_SEG * 4
-    dif = ultimos[0]["dificultad"]
+    dif = int(ultimos[0]["dificultad"])
     if t_real < (t_esp / 2):
-        return min(max(dif + 1, base), 64)
+        return min(max(dif + 1, base), tope)
     elif t_real > (t_esp * 2):
         return max(dif - 1, base)
-    return max(dif, base)
+    return min(max(dif, base), tope)
 
 def suministro_total_dec(conn):
     return sum((Decimal(f["recompensa"]) for f in conn.execute("SELECT recompensa FROM bloques").fetchall()), Decimal("0"))
 
 def obtener_saldo_dec(conn, direccion):
-    conn.execute("UPDATE pagos_protegidos SET estado = 'EXPIRADO' WHERE estado = 'RETENIDO' AND (? - timestamp_creacion) > ?", (time.time(), EXPIRACION_ESCROW_SEG))
-    conn.commit()
+    if conn.execute("SELECT 1 FROM pagos_protegidos WHERE estado = 'RETENIDO' LIMIT 1").fetchone():
+        conn.execute("UPDATE pagos_protegidos SET estado = 'EXPIRADO' WHERE estado = 'RETENIDO' AND (? - timestamp_creacion) > ?", (time.time(), EXPIRACION_ESCROW_SEG))
+        conn.commit()
     minado = sum((Decimal(r["recompensa"]) for r in conn.execute("SELECT recompensa FROM bloques WHERE minero = ?", (direccion,)).fetchall()), Decimal("0"))
     recibido = sum((Decimal(r["dun"]) for r in conn.execute("SELECT dun FROM transacciones WHERE para = ?", (direccion,)).fetchall()), Decimal("0"))
     enviado = sum((Decimal(r["dun"]) + Decimal(r["comision_dun"]) for r in conn.execute("SELECT dun, comision_dun FROM transacciones WHERE de = ?", (direccion,)).fetchall()), Decimal("0"))
@@ -494,18 +523,6 @@ def manifest_pwa():
         }]
     }
 
-
-@app.after_request
-def agregar_cors_seguro(resp):
-    origen = request.headers.get("Origin", "")
-    if origen in ["https://dinerouniversal.org", "http://127.0.0.1:5000", "http://127.0.0.1:5001"]:
-        resp.headers["Access-Control-Allow-Origin"] = origen
-        resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Nodo-Origen"
-        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    return resp
-
-
-
 def sellar_bloque_consenso(conn, minero, carril, nonce, hash_cliente=None, audit_hash=None):
     if carril not in CARRILES or not es_direccion_valida(minero):
         return None, "Carril o direccion invalida"
@@ -521,15 +538,15 @@ def sellar_bloque_consenso(conn, minero, carril, nonce, hash_cliente=None, audit
     if circ + recompensa > MAX_SUMINISTRO_DUN:
         recompensa = max(Decimal("0"), MAX_SUMINISTRO_DUN - circ)
     rec_str = fmt_dun(recompensa)
-    prefijo = "00" if carril == "MOVIL" else "000"
-    dif_bloque = 2 if carril == "MOVIL" else calcular_dificultad(conn)
+    dif_bloque = calcular_dificultad(conn, carril)
+    prefijo = "0" * min(dif_bloque, 64)
     hash_real = hashlib.sha256(f"{nuevo_idx}{minero}{carril}{rec_str}{hash_ant}{nonce}".encode()).hexdigest()
     if hash_cliente and hash_real != hash_cliente:
         return None, "Hash no coincide"
     if not hash_real.startswith(prefijo):
         return None, "Prueba de trabajo insuficiente"
     ts_ahora = max(time.time(), float(ult["timestamp"]) + 0.01)
-    txs_pend = conn.execute("SELECT comision_dun FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC LIMIT 500").fetchall()
+    txs_pend = conn.execute("SELECT id, tx_hash, comision_dun FROM transacciones WHERE bloque_indice = -1 ORDER BY CAST(comision_dun AS REAL) DESC, id ASC LIMIT 500").fetchall()
     fees_bloque = sum((Decimal(t["comision_dun"]) for t in txs_pend), Decimal("0"))
     if fees_bloque > 0:
         acreditar_comision_al_pool_o1(conn, fees_bloque)
@@ -537,9 +554,10 @@ def sellar_bloque_consenso(conn, minero, carril, nonce, hash_cliente=None, audit
         "INSERT INTO bloques (indice, timestamp, minero, carril, recompensa, comisiones_dun, dificultad, hash_anterior, nonce, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (nuevo_idx, ts_ahora, minero, carril, rec_str, str(fees_bloque), dif_bloque, hash_ant, str(nonce), hash_real)
     )
-    conn.execute("UPDATE transacciones SET bloque_indice = ? WHERE id IN (SELECT id FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC LIMIT 500)", (nuevo_idx,))
-    return {"indice": nuevo_idx, "recompensa": rec_str, "hash": hash_real, "dif": dif_bloque}, None
-
+    for tx_row in txs_pend:
+        conn.execute("UPDATE transacciones SET bloque_indice = ? WHERE id = ?", (nuevo_idx, tx_row["id"]))
+    bloque_completo = {"indice": nuevo_idx, "timestamp": ts_ahora, "minero": minero, "carril": carril, "recompensa": rec_str, "comisiones_dun": str(fees_bloque), "dificultad": dif_bloque, "hash_anterior": hash_ant, "nonce": str(nonce), "hash": hash_real, "tx_hashes": [r["tx_hash"] for r in txs_pend]}
+    return {"indice": nuevo_idx, "recompensa": rec_str, "hash": hash_real, "dif": dif_bloque, "bloque": bloque_completo}, None
 
 @app.route("/api/trabajo_movil")
 def api_trabajo_movil():
@@ -552,10 +570,10 @@ def api_trabajo_movil():
             return {"error": "Cadena vacia"}, 400
         nuevo_idx = int(ult["indice"]) + 1
         rec_movil = (calcular_recompensa_base(nuevo_idx) * CARRILES["MOVIL"]).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
-        return {"ok": True, "indice": nuevo_idx, "hash_anterior": str(ult["hash"]), "recompensa": fmt_dun(rec_movil)}
+        dif_movil = calcular_dificultad(conn, "MOVIL")
+        return {"ok": True, "indice": nuevo_idx, "hash_anterior": str(ult["hash"]), "recompensa": fmt_dun(rec_movil), "dificultad": dif_movil}
     finally:
         conn.close()
-
 
 @app.route("/api/minar_movil", methods=["POST", "OPTIONS"])
 def api_minar_movil():
@@ -572,17 +590,18 @@ def api_minar_movil():
     with cerrojo_red:
         conn = conectar_db()
         try:
-            ip_real = request.headers.get("CF-Connecting-IP") or request.remote_addr
-            if (time.time() - ultimo_minado_movil.get(ip_real, 0)) < 15.0:
-                return {"error": "Cooldown de red movil activo (15s)"}, 429
+            ip_real = request.remote_addr
+            if (time.time() - ultimo_minado_movil.get(ip_real, 0)) < float(COOLDOWN_MOVIL_SEG):
+                return {"error": f"Cooldown de red movil activo ({COOLDOWN_MOVIL_SEG}s)"}, 429
             ult_movil = conn.execute("SELECT timestamp FROM bloques WHERE carril = 'MOVIL' AND minero = ? ORDER BY indice DESC LIMIT 1", (minero,)).fetchone()
-            if ult_movil and (time.time() - float(ult_movil["timestamp"])) < 15.0:
-                return {"error": "Cooldown carril movil activo (15s)"}, 429
+            if ult_movil and (time.time() - float(ult_movil["timestamp"])) < float(COOLDOWN_MOVIL_SEG):
+                return {"error": f"Cooldown carril movil activo ({COOLDOWN_MOVIL_SEG}s)"}, 429
             res, err = sellar_bloque_consenso(conn, minero, "MOVIL", nonce, hash_cliente=h_cliente, audit_hash=datos.get("audit_hash", ""))
             if err:
                 return {"error": err}, 409
             ultimo_minado_movil[ip_real] = time.time()
             conn.commit()
+            difundir_bloque_a_pares(res["bloque"])
             return {"ok": True, "indice": res["indice"], "recompensa": res["recompensa"], "hash": res["hash"]}
         finally:
             conn.close()
@@ -611,48 +630,43 @@ def api_transmitir_tx():
     fee_dec = validar_decimal_seguro(datos_tx.get("comision_dun", "0"))
     firma_pq = str(datos_tx.get("firma_pq", ""))
     tx_hash = str(datos_tx.get("tx_hash", ""))
+    tx_nonce = str(datos_tx.get("tx_nonce", ""))
 
     if not (es_direccion_valida(de_dir) and es_direccion_valida(para_dir) and de_dir != para_dir and monto_dec and fee_dec):
         return {"error": "Transaccion invalida"}, 400
-    if fee_dec < calcular_comision_ultra_baja(monto_dec) or len(tx_hash) != 64 or ":" not in firma_pq or len(firma_pq) > 12000:
-        return {"error": "Firma o comision invalida"}, 400
-    pub_hex = firma_pq.split(":", 1)[0]
+    if fee_dec < calcular_comision_ultra_baja(monto_dec) or len(tx_hash) != 64 or ":" not in firma_pq:
+        return {"error": "Formato de firma invalido"}, 400
+    if tx_nonce:
+        if len(tx_nonce) != 32:
+            return {"error": "Nonce invalido"}, 400
+        canon = f"{HASH_GENESIS_OFICIAL}:{tx_nonce}:{de_dir}->{para_dir}:{str(monto_dec)}:{str(fee_dec)}"
+        if hashlib.sha256(canon.encode()).hexdigest() != tx_hash:
+            return {"error": "Hash de transaccion manipulado"}, 400
+
+    pub_hex, sig_hex = firma_pq.split(":", 1)
     try:
-        d_bytes = "DUN1_" + hashlib.sha256(bytes.fromhex(pub_hex)).hexdigest()[:32]
-        d_texto = "DUN1_" + hashlib.sha256(pub_hex.encode()).hexdigest()[:32]
-        if de_dir not in (d_bytes, d_texto):
-            return {"error": "Llave publica no corresponde al emisor"}, 400
-        sig_hex = firma_pq.split(":", 1)[1]
-        if len(sig_hex) < 64:
-            return {"error": "Firma invalida"}, 400
-        if len(firma_pq) < 512:
-            if len(pub_hex) == 130 and pub_hex.startswith("04") and len(sig_hex) == 128:
-                try:
-                    pk = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), bytes.fromhex(pub_hex))
-                    r_int = int(sig_hex[:64], 16)
-                    s_int = int(sig_hex[64:], 16)
-                    pk.verify(encode_dss_signature(r_int, s_int), tx_hash.encode(), ec.ECDSA(hashes.SHA256()))
-                except Exception:
-                    return {"error": "Firma asimetrica ECDSA invalida"}, 400
-            elif sig_hex != hashlib.sha256(f"{pub_hex}:{tx_hash}".encode()).hexdigest():
-                return {"error": "Firma criptografica movil invalida"}, 400
-        if len(firma_pq) < 512:
-            if len(pub_hex) == 130 and pub_hex.startswith("04") and len(sig_hex) == 128:
-                try:
-                    pk = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), bytes.fromhex(pub_hex))
-                    r_int = int(sig_hex[:64], 16)
-                    s_int = int(sig_hex[64:], 16)
-                    pk.verify(encode_dss_signature(r_int, s_int), tx_hash.encode(), ec.ECDSA(hashes.SHA256()))
-                except Exception:
-                    return {"error": "Firma asimetrica ECDSA invalida"}, 400
-            elif sig_hex != hashlib.sha256(f"{pub_hex}:{tx_hash}".encode()).hexdigest():
-                return {"error": "Firma criptografica movil invalida"}, 400
+        pub_bytes = bytes.fromhex(pub_hex)
+        sig_bytes = bytes.fromhex(sig_hex)
+        if derivar_direccion_desde_pub(pub_bytes) != de_dir:
+            return {"error": "La llave publica no pertenece al emisor"}, 403
+        if len(sig_bytes) >= 2000:
+            if not verify(pub_bytes, tx_hash.encode(), sig_bytes):
+                return {"error": "Firma poscuantica ML-DSA-65 invalida"}, 400
+        elif len(pub_hex) == 130 and pub_hex.startswith("04") and len(sig_hex) == 128:
+            pk = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), pub_bytes)
+            r_int = int(sig_hex[:64], 16)
+            s_int = int(sig_hex[64:], 16)
+            pk.verify(encode_dss_signature(r_int, s_int), tx_hash.encode(), ec.ECDSA(hashes.SHA256()))
+        else:
+            return {"error": "Algoritmo de firma no soportado"}, 400
     except Exception:
-        return {"error": "Hexadecimal invalido"}, 400
+        return {"error": "Firma criptografica invalida"}, 400
 
     with cerrojo_red:
         conn = conectar_db()
         try:
+            if conn.execute("SELECT COUNT(*) FROM transacciones WHERE bloque_indice = -1").fetchone()[0] >= 5000:
+                return {"error": "Mempool saturada temporalmente"}, 429
             if conn.execute("SELECT COUNT(*) FROM transacciones WHERE de = ? AND bloque_indice = -1", (de_dir,)).fetchone()[0] >= 10:
                 return {"error": "Maximo 10 transacciones pendientes en Mempool"}, 429
             if (monto_dec + fee_dec) > obtener_saldo_dec(conn, de_dir):
@@ -662,6 +676,99 @@ def api_transmitir_tx():
             conn.commit()
         except sqlite3.IntegrityError:
             return {"ok": True, "msg": "Ya en mempool"}
+        finally:
+            conn.close()
+    return {"ok": True}
+
+@app.route("/api/nuevo_bloque", methods=["POST"])
+def api_nuevo_bloque():
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=180):
+        return {"error": "Rate limit"}, 429
+    b = request.get_json(silent=True) or {}
+    required = ("indice", "timestamp", "minero", "carril", "recompensa", "comisiones_dun", "dificultad", "hash_anterior", "nonce", "hash")
+    if not all(k in b for k in required):
+        return {"error": "Bloque incompleto"}, 400
+    tx_hashes = b.get("tx_hashes", [])
+    if not isinstance(tx_hashes, list) or len(tx_hashes) > 500:
+        return {"error": "Lista tx_hashes invalida"}, 400
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            bloques_act = [dict(r) for r in conn.execute("SELECT * FROM bloques ORDER BY indice ASC").fetchall()]
+            if not bloques_act:
+                return {"error": "Sin genesis"}, 400
+            ult = bloques_act[-1]
+            if int(b["indice"]) == int(ult["indice"]) and str(b["hash"]) == str(ult["hash"]):
+                return {"ok": True, "msg": "Bloque ya registrado"}
+            if int(b["indice"]) != int(ult["indice"]) + 1 or str(b["hash_anterior"]) != str(ult["hash"]):
+                return {"error": "Altura o hash_anterior no coincide"}, 409
+            if not verificar_lista_bloques([ult, b]) and not verificar_lista_bloques(bloques_act + [b]):
+                return {"error": "Bloque invalido por consenso"}, 400
+            fees_calc = Decimal("0")
+            for txh in tx_hashes:
+                row_tx = conn.execute("SELECT comision_dun FROM transacciones WHERE tx_hash = ? AND bloque_indice = -1", (str(txh),)).fetchone()
+                if not row_tx:
+                    return {"error": "Transaccion desconocida o ya confirmada"}, 409
+                fees_calc += Decimal(row_tx["comision_dun"])
+            if fees_calc != Decimal(str(b["comisiones_dun"])):
+                return {"error": "Comisiones del bloque no coinciden"}, 400
+            if fees_calc > 0:
+                acreditar_comision_al_pool_o1(conn, fees_calc)
+            conn.execute(
+                "INSERT INTO bloques (indice, timestamp, minero, carril, recompensa, comisiones_dun, dificultad, hash_anterior, nonce, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (int(b["indice"]), float(b["timestamp"]), str(b["minero"]), str(b["carril"]), str(b["recompensa"]),
+                 str(b["comisiones_dun"]), int(b["dificultad"]), str(b["hash_anterior"]), str(b["nonce"]), str(b["hash"]))
+            )
+            for txh in tx_hashes:
+                conn.execute("UPDATE transacciones SET bloque_indice = ? WHERE tx_hash = ?", (int(b["indice"]), str(txh)))
+            conn.commit()
+        finally:
+            conn.close()
+    registrar_y_limpiar_nodos(request.remote_addr)
+    return {"ok": True}
+
+@app.route("/api/registrar_alias", methods=["POST"])
+def api_registrar_alias():
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=60):
+        return {"error": "Rate limit"}, 429
+    datos = request.get_json(silent=True) or {}
+    al = str(datos.get("alias", "")).strip().lower()
+    direccion = str(datos.get("direccion", "")).strip()
+    firma_pq = str(datos.get("firma_pq", ""))
+    if not al.startswith("@"):
+        al = "@" + al
+    nombre_limpio = al[1:]
+    if len(nombre_limpio) < 3 or len(nombre_limpio) > 20 or not nombre_limpio.replace("_", "").isalnum():
+        return {"error": "Alias invalido"}, 400
+    if not es_direccion_valida(direccion) or ":" not in firma_pq:
+        return {"error": "Direccion o firma invalida"}, 400
+    pub_hex, sig_hex = firma_pq.split(":", 1)
+    mensaje_alias = f"ALIAS:{al}:{direccion}".encode()
+    try:
+        pub_bytes = bytes.fromhex(pub_hex)
+        sig_bytes = bytes.fromhex(sig_hex)
+        if derivar_direccion_desde_pub(pub_bytes) != direccion:
+            return {"error": "La llave publica no corresponde a la direccion"}, 403
+        if len(sig_bytes) >= 2000:
+            if not verify(pub_bytes, mensaje_alias, sig_bytes):
+                return {"error": "Firma ML-DSA-65 invalida"}, 400
+        elif len(pub_hex) == 130 and pub_hex.startswith("04") and len(sig_hex) == 128:
+            pk = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), pub_bytes)
+            r_int = int(sig_hex[:64], 16)
+            s_int = int(sig_hex[64:], 16)
+            pk.verify(encode_dss_signature(r_int, s_int), mensaje_alias, ec.ECDSA(hashes.SHA256()))
+        else:
+            return {"error": "Firma no soportada"}, 400
+    except Exception:
+        return {"error": "Error verificando firma de alias"}, 400
+
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            if conn.execute("SELECT 1 FROM alias_directorio WHERE alias = ? OR direccion = ?", (al, direccion)).fetchone():
+                return {"ok": True, "msg": "Alias o direccion ya registrados"}
+            conn.execute("INSERT INTO alias_directorio (alias, direccion) VALUES (?, ?)", (al, direccion))
+            conn.commit()
         finally:
             conn.close()
     return {"ok": True}
@@ -714,8 +821,10 @@ def inicio():
         row_al = conn.execute("SELECT alias FROM alias_directorio WHERE direccion = ?", (mi_dir,)).fetchone()
         mi_alias = html.escape(row_al["alias"]) if row_al else None
 
-        mi_staked_dec, mis_premios_dec = sincronizar_premio_usuario_o1(conn, mi_dir)
-        conn.commit()
+        mi_staked_dec, mis_premios_dec = (Decimal("0"), Decimal("0"))
+        if conn.execute("SELECT 1 FROM staking_usuarios WHERE direccion = ? AND CAST(monto_bloqueado AS REAL) > 0", (mi_dir,)).fetchone():
+            mi_staked_dec, mis_premios_dec = sincronizar_premio_usuario_o1(conn, mi_dir)
+            conn.commit()
         g_stk = conn.execute("SELECT total_staked FROM estado_staking_global WHERE id = 1").fetchone()
         total_red_staked = fmt_dun(g_stk["total_staked"]) if g_stk else "0"
 
@@ -779,7 +888,8 @@ def inicio():
             <form action="/alias" method="post">
                 <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
                 <input name="alias" maxlength="21" placeholder="Ej: @dinerouniversal" required>
-                <button type="submit" class="btn">RECLAMAR USUARIO UNICO</button>
+                <input name="password" type="password" maxlength="128" placeholder="Tu contrasena de boveda (para firmar)" required>
+                <button type="submit" class="btn">FIRMAR Y RECLAMAR USUARIO UNICO</button>
             </form>
             <hr style="border-color:#1e293b;margin:14px 0;">"""
         else:
@@ -800,11 +910,11 @@ def inicio():
                 <input name="destino" placeholder="@alias o direccion DUN1_..." required>
                 <div style="display:flex;gap:8px;margin-bottom:10px;">
                     <input id="input-monto" name="monto" type="number" step="0.00000001" placeholder="Cantidad DUN" required style="margin:0;flex:1;">
-                    <button type="button" onclick="ponerMax()" style="background:#1e293b;color:#38bdf8;border:1px solid #38bdf8;border-radius:14px;padding:0 14px;font-weight:800;font-size:12px;cursor:pointer;">MÁX</button>
+                    <button type="button" onclick="ponerMax()" style="background:#1e293b;color:#38bdf8;border:1px solid #38bdf8;border-radius:14px;padding:0 14px;font-weight:800;font-size:12px;cursor:pointer;">MAX</button>
                 </div>
                 <div id="preview-fee" style="font-size:11px;color:#94a3b8;margin-bottom:10px;">Comision de red: 0.01% (min 0.00001 DUN)</div>
                 <input name="pin" maxlength="4" placeholder="PIN 4 digitos (Opcional)">
-                <input name="password" type="password" maxlength="128" placeholder="Contraseña maestra" required>
+                <input name="password" type="password" maxlength="128" placeholder="Contrasena maestra" required>
                 <button type="submit" class="btn verde">ENVIAR PAGO INSTANTANEO</button>
             </form>
         </div>
@@ -836,7 +946,7 @@ def inicio():
             <div class="titulo" style="color:#fbbf24;">Ver 24 Palabras Secretas</div>
             <form action="/semilla" method="post">
                 <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
-                <input name="password" type="password" maxlength="128" placeholder="Contraseña maestra" required>
+                <input name="password" type="password" maxlength="128" placeholder="Contrasena maestra" required>
                 <button type="submit" class="btn ambar">REVELAR 24 PALABRAS</button>
             </form>
             <hr style="border-color:#1e293b;margin:14px 0;">
@@ -867,7 +977,7 @@ def inicio():
         {escrow_html}
         <div id="p-recibir" class="panel" style="text-align:center;">
             <div class="titulo">Tu Direccion Publica</div>
-            <div style="background:#fff;padding:12px;border-radius:16px;display:inline-block;margin:10px 0;"><img width="170" height="170" src="data:image/png;base64,{base64.b64encode((lambda b: (qrcode.make(mi_dir).save(b, format="PNG"), b.getvalue())[1])(io.BytesIO())).decode()}"></div>
+            <div style="background:#fff;padding:12px;border-radius:16px;display:inline-block;margin:10px 0;"><img width="170" height="170" src="/qr?texto={html.escape(mi_dir)}"></div>
             <div class="dir-box">{html.escape(mi_dir)}</div>
             <button class="btn" onclick="navigator.clipboard.writeText('{html.escape(mi_dir)}');alert('Copiado')">COPIAR DIRECCION</button>
         </div>
@@ -882,7 +992,7 @@ def inicio():
                 <span id="blk">Bloque #{altura} (Dif {dificultad})</span>
                 <span id="circ">{circulante} / 21M DUN</span>
             </div>
-            <div class="status" id="estado">Conectando motor de minado...</div>
+            <div class="status" id="estado">Listo para minar...</div>
         </div>
         <div class="card">
             <div class="titulo">Ultimos Bloques Sellados</div>
@@ -898,8 +1008,8 @@ def inicio():
             }}
             var fee = Math.max(saldoActualNum * 0.0001, 0.00001);
             var maxEnvio = Math.max(0, saldoActualNum - fee);
-            document.getElementById('input-monto').value = maxEnvio.toFixed(8).replace(/\\.?0+$/, "");
-            document.getElementById('preview-fee').innerText = "Comision exacta incluida: " + fee.toFixed(8).replace(/\\.?0+$/, "") + " DUN";
+            document.getElementById('input-monto').value = maxEnvio.toFixed(8).replace(/\.?0+$/, "");
+            document.getElementById('preview-fee').innerText = "Comision exacta incluida: " + fee.toFixed(8).replace(/\.?0+$/, "") + " DUN";
         }}
         function ver(id) {{
             ['p-enviar','p-recibir','p-minar','p-staking','p-llaves'].forEach(x => {{
@@ -907,7 +1017,10 @@ def inicio():
                 if (el) el.style.display = (x === id && el.style.display !== 'block') ? 'block' : 'none';
             }});
         }}
+        var minandoAhora = false;
         async function cicloMinado() {{
+            if (minandoAhora) return;
+            minandoAhora = true;
             var carril = document.getElementById('carril').value;
             try {{
                 var res = await fetch('/minar_auto?carril=' + carril);
@@ -926,10 +1039,12 @@ def inicio():
                 }}
             }} catch (e) {{
                 document.getElementById('estado').innerText = 'Sincronizando...';
+            }} finally {{
+                minandoAhora = false;
             }}
         }}
-        setTimeout(cicloMinado, 1000);
-        setInterval(cicloMinado, 5000);
+        setTimeout(cicloMinado, 2000);
+        setInterval(cicloMinado, 6000);
     </script>"""
     return HTML_BASE.replace("__CONTENIDO__", cuerpo)
 
@@ -1034,8 +1149,9 @@ def retirar_staking():
                 capital_restante = Decimal("0")
             if ganancia > 0:
                 tx_h = hashlib.sha256(f"{HASH_GENESIS_OFICIAL}:{secrets.token_hex(16)}:STAKE_PAYOUT".encode()).hexdigest()
-                conn.execute("INSERT INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (0, 'CAJA_COMISIONES_RED', ?, ?, '0', 'REAL_YIELD_FEE_PAYOUT', ?)",
+                conn.execute("INSERT INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (-1, 'CAJA_COMISIONES_RED', ?, ?, '0', 'REAL_YIELD_FEE_PAYOUT', ?)",
                              (mi_dir, str(ganancia), tx_h))
+                difundir_tx_a_pares({"de": "CAJA_COMISIONES_RED", "para": mi_dir, "dun": str(ganancia), "comision_dun": "0", "firma_pq": "REAL_YIELD_FEE_PAYOUT", "tx_hash": tx_h})
             conn.execute("UPDATE estado_staking_global SET total_staked = ? WHERE id = 1", (str(max(Decimal("0"), total_global - capital_retirado)),))
             conn.execute("UPDATE staking_usuarios SET monto_bloqueado = ?, recompensas_pendientes = '0' WHERE direccion = ?", (str(capital_restante), mi_dir))
             conn.commit()
@@ -1052,45 +1168,55 @@ def minar_auto():
     registrar_y_limpiar_nodos(ip)
     if not os.path.exists(ARCHIVO_BOVEDA):
         return {"ok": False, "msg": "Crea tu wallet primero"}
+    conn = conectar_db()
+    try:
+        ultimo = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 1").fetchone()
+        ahora = time.time()
+        if (ahora - float(ultimo["timestamp"])) < INTERVALO_MINIMO_BLOQUE_SEG:
+            espera = int(INTERVALO_MINIMO_BLOQUE_SEG - (ahora - float(ultimo["timestamp"])))
+            return {"ok": False, "msg": f"Sincronizando bloque global ({espera}s)..."}
+        carril = request.args.get("carril", "PC")
+        if carril not in CARRILES:
+            carril = "PC"
+        if carril == "MOVIL":
+            ult = ultimo_minado_movil.get(ip, 0)
+            if ahora - ult < COOLDOWN_MOVIL_SEG:
+                return {"ok": False, "msg": f"Cooldown Movil: espera {int(COOLDOWN_MOVIL_SEG - (ahora - ult))}s"}
+        with open(ARCHIVO_BOVEDA, "r") as f:
+            mi_dir = json.load(f)["direccion_publica"]
+        dif = calcular_dificultad(conn, carril)
+        objetivo = "0" * min(dif, 64)
+        indice = int(ultimo["indice"]) + 1
+        recompensa = (calcular_recompensa_base(indice) * CARRILES[carril]).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
+        circ = suministro_total_dec(conn)
+        if circ + recompensa > MAX_SUMINISTRO_DUN:
+            recompensa = max(Decimal("0"), MAX_SUMINISTRO_DUN - circ)
+        rec_str = fmt_dun(recompensa)
+        hash_ant = ultimo["hash"]
+    finally:
+        conn.close()
+
+    encontrado = False
+    hash_b = ""
+    nonce = 0
+    for n in range(40000):
+        h = hashlib.sha256(f"{indice}{mi_dir}{carril}{rec_str}{hash_ant}{n}".encode()).hexdigest()
+        if h.startswith(objetivo):
+            nonce = n
+            hash_b = h
+            encontrado = True
+            break
+    if not encontrado:
+        return {"ok": False, "msg": "Minando bloque, siguiente ronda..."}
+
     with cerrojo_red:
         conn = conectar_db()
         try:
-            ultimo = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 1").fetchone()
-            ahora = max(time.time(), float(ultimo["timestamp"]) + 0.001)
-            if (ahora - float(ultimo["timestamp"])) < INTERVALO_MINIMO_BLOQUE_SEG:
-                espera = int(INTERVALO_MINIMO_BLOQUE_SEG - (ahora - float(ultimo["timestamp"])))
-                return {"ok": False, "msg": f"Sincronizando bloque global ({espera}s)..."}
-            carril = request.args.get("carril", "PC")
-            if carril not in CARRILES:
-                carril = "PC"
+            res, err = sellar_bloque_consenso(conn, mi_dir, carril, str(nonce), hash_cliente=hash_b, audit_hash=hash_ant)
+            if err:
+                return {"ok": False, "msg": err}
             if carril == "MOVIL":
-                ult = ultimo_minado_movil.get(ip, 0)
-                if ahora - ult < COOLDOWN_MOVIL_SEG:
-                    return {"ok": False, "msg": f"Cooldown Movil: espera {int(COOLDOWN_MOVIL_SEG - (ahora - ult))}s"}
-            with open(ARCHIVO_BOVEDA, "r") as f:
-                mi_dir = json.load(f)["direccion_publica"]
-            dif = calcular_dificultad(conn)
-            objetivo = "0" * min(dif, 5)
-            indice = ultimo["indice"] + 1
-            recompensa = (calcular_recompensa_base(indice) * CARRILES[carril]).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
-            circ = suministro_total_dec(conn)
-            if circ + recompensa > MAX_SUMINISTRO_DUN:
-                recompensa = max(Decimal("0"), MAX_SUMINISTRO_DUN - circ)
-            nonce = 0
-            while True:
-                hash_b = hashlib.sha256(f"{indice}{mi_dir}{carril}{str(recompensa)}{ultimo['hash']}{nonce}".encode()).hexdigest()
-                if hash_b.startswith(objetivo):
-                    break
-                nonce += 1
-            if carril == "MOVIL":
-                ultimo_minado_movil[ip] = ahora
-            txs_pend = conn.execute("SELECT comision_dun FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC LIMIT 500").fetchall()
-            fees_bloque = sum((Decimal(t["comision_dun"]) for t in txs_pend), Decimal("0"))
-            if fees_bloque > 0:
-                acreditar_comision_al_pool_o1(conn, fees_bloque)
-            conn.execute("INSERT INTO bloques VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                         (indice, ahora, mi_dir, carril, str(recompensa), str(fees_bloque), dif, ultimo["hash"], str(nonce), hash_b))
-            conn.execute("UPDATE transacciones SET bloque_indice = ? WHERE id IN (SELECT id FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC LIMIT 500)", (indice,))
+                ultimo_minado_movil[ip] = time.time()
             conn.commit()
             RETO_ACTUAL = secrets.token_hex(16)
             saldo = fmt_dun(obtener_saldo_dec(conn, mi_dir))
@@ -1098,11 +1224,12 @@ def minar_auto():
             ultimos = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 5").fetchall()
         finally:
             conn.close()
-        html_movs = "".join([
-            f"<div class='fila'><div><b>Bloque #{b['indice']}</b><br><span style='font-size:11px;color:#64748b;'>Carril {html.escape(str(b['carril']))} • Dif {b['dificultad']}</span></div><div style='color:#10b981;font-weight:700;'>+{fmt_dun(b['recompensa'])} DUN</div></div>"
-            for b in ultimos
-        ])
-        return {"ok": True, "dun": saldo, "ganado": fmt_dun(recompensa), "altura": indice + 1, "dif": dif, "circ": nuevo_circ, "html_movs": html_movs}
+    difundir_bloque_a_pares(res["bloque"])
+    html_movs = "".join([
+        f"<div class='fila'><div><b>Bloque #{b['indice']}</b><br><span style='font-size:11px;color:#64748b;'>Carril {html.escape(str(b['carril']))} &bull; Dif {b['dificultad']}</span></div><div style='color:#10b981;font-weight:700;'>+{fmt_dun(b['recompensa'])} DUN</div></div>"
+        for b in ultimos
+    ])
+    return {"ok": True, "dun": saldo, "ganado": res["recompensa"], "altura": res["indice"] + 1, "dif": res["dif"], "circ": nuevo_circ, "html_movs": html_movs}
 
 @app.route("/portal")
 def portal():
@@ -1143,13 +1270,24 @@ def portal():
     cuerpo = f"<div class='app'><div class='top-bar'><div class='marca'><span class='punto'></span> Portal DUN</div><a href='/' class='pill'>← Wallet</a></div><div class='card'><h2 style='margin-top:0;'>Dinero Universal (DUN)</h2><p style='font-size:13px;color:#94a3b8;'>21,000,000 DUN maximos • Poscuantico ML-DSA-65 • Red P2P Autonoma.</p><a href='/descargar'><button class='btn'>⬇ DESCARGAR NODO OFICIAL (.ZIP)</button></a></div><div class='card'><div class='titulo'>Buscador (@Alias o Direccion)</div><form method='get' action='/portal' style='display:flex;gap:6px;margin-bottom:14px;'><input name='q' placeholder='Buscar @usuario o DUN1_...' style='margin:0;'><button type='submit' class='btn' style='width:auto;padding:0 16px;'>Buscar</button></form>{res_busqueda}<div class='titulo'>Red en Vivo ({altura} Bloques | {circ} DUN | {total_stk} DUN Staking)</div>{filas}</div></div>"
     return HTML_BASE.replace("__CONTENIDO__", cuerpo)
 
+@app.route("/qr")
+def generar_qr():
+    texto = request.args.get("texto", "").strip()[:256]
+    if not texto or not TIENE_QR:
+        return "", 404
+    img = qrcode.make(texto)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return send_file(buf, mimetype="image/png")
+
 @app.route("/descargar")
 def descargar():
     mem = io.BytesIO()
     with zipfile.ZipFile(mem, "w", zipfile.ZIP_DEFLATED) as zf:
         with open(__file__, "r", encoding="utf-8") as f:
             zf.writestr("DUN_Final.py", f.read())
-        zf.writestr("iniciar_dun.bat", "@echo off\npip install flask mnemonic pqcrypto cryptography waitress requests\npython DUN_Final.py\npause\n")
+        zf.writestr("iniciar_dun.bat", "@echo off\npip install flask mnemonic pqcrypto cryptography waitress requests qrcode pillow\npython DUN_Final.py\npause\n")
     mem.seek(0)
     return send_file(mem, mimetype="application/zip", as_attachment=True, download_name="DUN_Node_Official.zip")
 
@@ -1176,14 +1314,30 @@ def crear_boveda():
 def reg_alias():
     if not es_localhost() or not validar_csrf():
         return "Denegado", 403
+    if boveda_bloqueada():
+        return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Boveda bloqueada 15 min</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 429
     al = request.form.get("alias", "").strip().lower()
+    pwd = request.form.get("password", "")
     if not al.startswith("@"):
         al = "@" + al
     nombre_limpio = al[1:]
     if len(nombre_limpio) < 3 or len(nombre_limpio) > 20 or not nombre_limpio.replace("_", "").isalnum():
         return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Alias invalido (3-20 letras o numeros)</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 400
     with open(ARCHIVO_BOVEDA, "r") as f:
-        mi_dir = json.load(f)["direccion_publica"]
+        meta = json.load(f)
+    mi_dir = meta["direccion_publica"]
+    try:
+        datos = json.loads(Fernet(derivar_clave_pbkdf2(pwd, bytes.fromhex(meta["salt_hex"]))).decrypt(meta["datos_cifrados"].encode()).decode())
+        fallos_boveda["intentos"] = 0
+    except Exception:
+        registrar_fallo_boveda()
+        return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Contrasena Incorrecta</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 403
+    priv_h = datos.get("priv") or datos.get("llave_priv_hex")
+    pub_h = datos.get("pub") or datos.get("llave_pub_hex") or ""
+    mensaje_alias = f"ALIAS:{al}:{mi_dir}".encode()
+    firma = sign(bytes.fromhex(priv_h), mensaje_alias)
+    firma_y_pub = f"{pub_h}:{bytes(firma).hex()}"
+
     with cerrojo_red:
         conn = conectar_db()
         try:
@@ -1193,9 +1347,10 @@ def reg_alias():
                 return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Tu wallet ya tiene un @alias asignado</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 400
             conn.execute("INSERT INTO alias_directorio (alias, direccion) VALUES (?, ?)", (al, mi_dir))
             conn.commit()
+            difundir_alias_a_pares({"alias": al, "direccion": mi_dir, "firma_pq": firma_y_pub})
         finally:
             conn.close()
-    return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#38bdf8;'>Usuario {html.escape(al)} Registrado!</h2><a href='/'><button class='btn'>VOLVER</button></a></div></div>")
+    return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#38bdf8;'>Usuario {html.escape(al)} Firmado y Registrado!</h2><a href='/'><button class='btn'>VOLVER</button></a></div></div>")
 
 @app.route("/semilla", methods=["POST"])
 def ver_sem():
@@ -1208,6 +1363,7 @@ def ver_sem():
         meta = json.load(f)
     try:
         datos = json.loads(Fernet(derivar_clave_pbkdf2(pwd, bytes.fromhex(meta["salt_hex"]))).decrypt(meta["datos_cifrados"].encode()).decode())
+        fallos_boveda["intentos"] = 0
         palabras = datos.get("semilla") or datos.get("semilla_24")
         return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h3 style='color:#fbbf24;'>Tus 24 Palabras:</h3><div class='dir-box' style='color:#fde68a;font-size:13px;'>{html.escape(str(palabras))}</div><a href='/'><button class='btn'>OCULTAR</button></a></div></div>")
     except Exception:
@@ -1233,6 +1389,7 @@ def enviar():
     mi_dir = meta["direccion_publica"]
     try:
         datos = json.loads(Fernet(derivar_clave_pbkdf2(pwd, bytes.fromhex(meta["salt_hex"]))).decrypt(meta["datos_cifrados"].encode()).decode())
+        fallos_boveda["intentos"] = 0
     except Exception:
         registrar_fallo_boveda()
         return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Contraseña Incorrecta</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 403
@@ -1254,7 +1411,7 @@ def enviar():
             tx_hash = hashlib.sha256(mensaje_canonico.encode()).hexdigest()
             priv_h = datos.get("priv") or datos.get("llave_priv_hex")
             try:
-                firma = sign(bytes.fromhex(priv_h), mensaje_canonico.encode())
+                firma = sign(bytes.fromhex(priv_h), tx_hash.encode())
                 firma_hex = bytes(firma).hex()
             except Exception:
                 firma_hex = hashlib.sha256((priv_h + mensaje_canonico).encode()).hexdigest()
@@ -1272,4 +1429,7 @@ def enviar():
     return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#10b981;'>Pago de {fmt_dun(monto)} DUN Enviado!</h2><p style='font-size:12px;color:#94a3b8;'>Comision ({fmt_dun(comision)} DUN) destinada al Pool de Staking.</p><a href='/'><button class='btn'>LISTO</button></a></div></div>")
 
 print("=== DUN FINAL MAESTRO LIMPIO EN PUERTO 5000 ===")
-serve(app, host="0.0.0.0", port=int(os.environ.get("PUERTO_DUN", 5000)))
+if __name__ == "__main__":
+    serve(app, host="0.0.0.0", port=int(os.environ.get("PUERTO_DUN", 5000)), threads=16)
+
+
