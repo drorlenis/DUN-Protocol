@@ -10,7 +10,7 @@ app = Flask(__name__)
 DB_PATH = "cadena_dun.db"
 
 def consultar_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
     try:
         bloques = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 10").fetchall()
