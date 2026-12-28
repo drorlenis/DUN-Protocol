@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; media-src 'self' blob:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https: http:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; media-src 'self' blob:;">
 <meta name="theme-color" content="#090d16">
 <link rel="manifest" href="/manifest.json">
 <title>DUN Wallet — App Oficial Poscuántica</title>
@@ -76,8 +76,12 @@
       <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px;">
         <span style="color:#94a3b8;">Seguridad Móvil:</span><b style="color:#10b981;">ECDSA P-256 + AES-256</b>
       </div>
-      <div style="display:flex;justify-content:space-between;font-size:13px;">
+      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px;">
         <span style="color:#94a3b8;">Nodo Activo:</span><b id="nodo-activo-txt" style="color:#38bdf8;">nodo.dinerouniversal.org</b>
+      </div>
+      <div class="row-in" style="margin-bottom:0;">
+        <input id="nodo-custom-in" placeholder="URL Nodo (ej: http://192.168.0.65:5000)" style="padding:9px;font-size:12px;">
+        <button class="mini-btn" onclick="agregarNodoCustom()">Conectar</button>
       </div>
     </div>
   </div>
@@ -187,6 +191,22 @@ function esUrlNodoSegura(u) {
   } catch (e) {
     return false;
   }
+}
+
+function agregarNodoCustom() {
+  const raw = document.getElementById("nodo-custom-in").value.trim().replace(/\/+$/, "");
+  if (!raw || (!raw.startsWith("http://") && !raw.startsWith("https://"))) {
+    alert("Ingresa una URL válida empezando por http:// o https://");
+    return;
+  }
+  let guardados = [];
+  try { guardados = JSON.parse(localStorage.getItem("dun_pares_seguros") || "[]"); } catch (e) {}
+  guardados = [raw, ...guardados.filter(u => u !== raw)].slice(0, 20);
+  localStorage.setItem("dun_pares_seguros", JSON.stringify(guardados));
+  nodoActivo = raw;
+  document.getElementById("nodo-activo-txt").innerText = raw.replace(/^https?:\/\//, "");
+  document.getElementById("nodo-custom-in").value = "";
+  sincronizarMalla(true);
 }
 
 function obtenerPoolNodos() {
@@ -556,7 +576,7 @@ async function enviarDunReal() {
       destFinal = enc.direccion;
     }
     const nonceTx = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(b => b.toString(16).padStart(2, "0")).join("");
-    const msgCan = dirMemoria + "->" + destFinal + ":" + monto.toFixed(8) + ":" + fee.toFixed(8) + ":" + nonceTx;
+    const msgCan = GENESIS_OFICIAL + ":" + nonceTx + ":" + dirMemoria + "->" + destFinal + ":" + monto.toFixed(8) + ":" + fee.toFixed(8);
     const txHash = await sha256Hex(msgCan);
     const parFirm = await obtenerParAsimetrico(semillaMemoria);
     const sigBuf = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, parFirm.privKey, new TextEncoder().encode(txHash));
@@ -568,7 +588,8 @@ async function enviarDunReal() {
       dun: monto.toFixed(8),
       comision_dun: fee.toFixed(8),
       firma_pq: firmaPq,
-      tx_hash: txHash
+      tx_hash: txHash,
+      tx_nonce: nonceTx
     }).catch(err => ({ ok: false, error: err.errors ? err.errors[0].message : "Sin nodos disponibles" }));
     if (resBroadcast && resBroadcast.ok) {
       alert("¡Pago de " + monto + " DUN enviado a la red!");
