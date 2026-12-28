@@ -250,7 +250,7 @@ def explorer_completo():
         {contenido_tab}
     </div>
     <footer>
-        DUN Explorer v1.0 • Criptografía Poscuántica ML-DSA-65 • Suministro Fijo 21,000,000 DUN • <a href="https://github.io" target="_blank" style="color:#38bdf8;text-decoration:none;">Sitio Oficial</a>
+        DUN Explorer v1.0 • Criptografía Poscuántica ML-DSA-65 • Suministro Fijo 21,000,000 DUN • <a href="https://dinerouniversal.org" target="_blank" style="color:#38bdf8;text-decoration:none;">Sitio Oficial</a>
     </footer>
     </body></html>"""
 
