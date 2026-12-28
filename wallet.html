@@ -495,16 +495,10 @@ async function enviarDunReal() {
     const nonceTx = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(b => b.toString(16).padStart(2, "0")).join("");
     const msgCan = dirMemoria + "->" + destFinal + ":" + monto.toFixed(8) + ":" + fee.toFixed(8) + ":" + nonceTx;
     const txHash = await sha256Hex(msgCan);
-    let firmaPq = "";
-    if (dirMemoria === DIR_FUNDADORA) {
-      const sigHex = await sha256Hex(semillaMemoria + ":" + txHash);
-      firmaPq = semillaMemoria + ":" + sigHex;
-    } else {
-      const parFirm = await obtenerParAsimetrico(semillaMemoria);
-      const sigBuf = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, parFirm.privKey, new TextEncoder().encode(txHash));
-      const sigHex = Array.from(new Uint8Array(sigBuf)).map(b => b.toString(16).padStart(2, "0")).join("");
-      firmaPq = parFirm.pubHex + ":" + sigHex;
-    }
+    const parFirm = await obtenerParAsimetrico(semillaMemoria);
+    const sigBuf = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, parFirm.privKey, new TextEncoder().encode(txHash));
+    const sigHex = Array.from(new Uint8Array(sigBuf)).map(b => b.toString(16).padStart(2, "0")).join("");
+    const firmaPq = parFirm.pubHex + ":" + sigHex;
     const resBroadcast = await broadcastMalla("/api/transmitir_tx", {
       de: dirMemoria,
       para: destFinal,
