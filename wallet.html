@@ -240,32 +240,12 @@ async function derivarClaveAes(pin, salt) {
 }
 
 function dibujarQrTradicional(canvas, texto) {
-  const size = 21, scale = 8, pad = 12;
-  canvas.width = canvas.height = size * scale + pad * 2;
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const finder = (ox, oy) => {
-    ctx.fillStyle = "#000000"; ctx.fillRect(pad + ox*scale, pad + oy*scale, 7*scale, 7*scale);
-    ctx.fillStyle = "#ffffff"; ctx.fillRect(pad + (ox+1)*scale, pad + (oy+1)*scale, 5*scale, 5*scale);
-    ctx.fillStyle = "#000000"; ctx.fillRect(pad + (ox+2)*scale, pad + (oy+2)*scale, 3*scale, 3*scale);
-  };
-  finder(0, 0); finder(size - 7, 0); finder(0, size - 7);
-  ctx.fillStyle = "#000000";
-  let seed = 0;
-  for (let i = 0; i < texto.length; i++) seed = ((seed << 5) - seed + texto.charCodeAt(i)) | 0;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      if ((x < 8 && y < 8) || (x >= size - 8 && y < 8) || (x < 8 && y >= size - 8)) continue;
-      if (x === 6 || y === 6) {
-        if ((x + y) % 2 === 0) ctx.fillRect(pad + x*scale, pad + y*scale, scale, scale);
-        continue;
-      }
-      seed = (seed * 1664525 + 1013904223) | 0;
-      if (((seed >>> 16) & 1) === 1) ctx.fillRect(pad + x*scale, pad + y*scale, scale, scale);
+      const ctx = canvas.getContext("2d");
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); };
+      img.src = nodoActivo + "/qr?texto=" + encodeURIComponent(texto);
     }
-  }
-}
 
 async function verificarIntegridadCadenaLigera(bloques) {
   if (!Array.isArray(bloques) || bloques.length === 0) return false;
