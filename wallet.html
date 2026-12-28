@@ -662,7 +662,7 @@ async function sincronizarMalla(manual) {
         localStorage.setItem("dun_pares_seguros", JSON.stringify(Array.from(new Set([...actuales, ...nuevos])).slice(0, 16)));
       }
       localStorage.setItem("dun_cadena_cache", JSON.stringify(data.bloques.slice(-30)));
-      actualizarUI(data.bloques, data.transacciones || [], "Malla P2P (" + obtenerPoolNodos().length + ") ●");
+      actualizarUI(data.bloques, [...(data.transacciones || []), ...(data.mempool || [])], "Malla P2P (" + obtenerPoolNodos().length + ") ●");
       return;
     }
   } catch (e) {}
