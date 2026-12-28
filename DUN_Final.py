@@ -71,7 +71,7 @@ def aplicar_cabeceras_seguridad(response):
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Content-Security-Policy"] = "default-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;"
     origen = request.headers.get("Origin", "")
-    if origen in ["https://dinerouniversal.org", "http://dinerouniversal.org", "https://dinerouniversal.org", "http://dinerouniversal.org", "http://127.0.0.1:5000", "http://127.0.0.1:5001"] or origen.startswith("http://192.168.") or origen.startswith("http://10."):
+    if origen in ["https://dinerouniversal.org", "https://dinerouniversal.org", "http://dinerouniversal.org", "https://dinerouniversal.org", "https://dinerouniversal.org", "http://dinerouniversal.org", "http://127.0.0.1:5000", "http://127.0.0.1:5001"] or origen.startswith("http://192.168.") or origen.startswith("http://10."):
         response.headers["Access-Control-Allow-Origin"] = origen
         response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Nodo-Origen"
         response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
