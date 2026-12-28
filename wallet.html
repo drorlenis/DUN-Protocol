@@ -673,7 +673,7 @@ async function sincronizarMalla(manual) {
 function actualizarUI(bloques, txs, estadoTxt) {
   document.getElementById("net-status").innerText = estadoTxt;
   const elNodo = document.getElementById("nodo-activo-txt");
-  if (elNodo) elNodo.innerText = nodoActivo.replace("https://", "");
+  if (elNodo && !elNodo.innerText.includes("ms)")) elNodo.innerText = nodoActivo.replace(/^https?:\/\//, "");
   document.getElementById("altura-txt").innerText = "#" + (bloques.length ? bloques[bloques.length - 1].indice : "---");
   let saldo = 0;
   bloques.forEach(b => { if (b.minero === dirMemoria) saldo += parseFloat(b.recompensa || 0); });
