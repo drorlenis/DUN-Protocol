@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 import time
+from decimal import Decimal
 from flask import Flask, request
 from waitress import serve
 
@@ -12,18 +13,32 @@ DB_PATH = "cadena_dun.db"
 def consultar_db():
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=15000;")
+    conn.execute("PRAGMA query_only=ON;")
     try:
         bloques = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 10").fetchall()
         pendientes = conn.execute("SELECT * FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC").fetchall()
         confirmadas = conn.execute("SELECT * FROM transacciones WHERE bloque_indice >= 0 ORDER BY id DESC LIMIT 15").fetchall()
-        tot_circ = conn.execute("SELECT COALESCE(SUM(CAST(recompensa AS REAL)), 0) FROM bloques").fetchone()[0]
-        tot_fees_hist = conn.execute("SELECT COALESCE(SUM(CAST(comision_dun AS REAL)), 0) FROM transacciones").fetchone()[0]
-        carriles = conn.execute("SELECT carril, COUNT(*) as cnt, COALESCE(SUM(CAST(recompensa AS REAL)), 0) as total FROM bloques GROUP BY carril").fetchall()
+        tot_circ = sum((Decimal(str(r[0])) for r in conn.execute("SELECT recompensa FROM bloques").fetchall()), Decimal("0"))
+        tot_fees_hist = sum((Decimal(str(r[0])) for r in conn.execute("SELECT comision_dun FROM transacciones").fetchall()), Decimal("0"))
+        grupos = {}
+        for r in conn.execute("SELECT carril, recompensa FROM bloques").fetchall():
+            c = str(r["carril"])
+            if c not in grupos:
+                grupos[c] = {"carril": c, "cnt": 0, "total": Decimal("0")}
+            grupos[c]["cnt"] += 1
+            grupos[c]["total"] += Decimal(str(r["recompensa"]))
+        carriles = list(grupos.values())
         try:
-            stakers = conn.execute("SELECT direccion, CAST(monto_bloqueado AS REAL) as stk FROM staking_usuarios WHERE CAST(monto_bloqueado AS REAL) > 0 ORDER BY stk DESC LIMIT 10").fetchall()
-            tot_staking = conn.execute("SELECT COALESCE(SUM(CAST(monto_bloqueado AS REAL)), 0) FROM staking_usuarios").fetchone()[0]
+            stakers_raw = [
+                {"direccion": r["direccion"], "stk": Decimal(str(r["monto_bloqueado"]))}
+                for r in conn.execute("SELECT direccion, monto_bloqueado FROM staking_usuarios").fetchall()
+                if Decimal(str(r["monto_bloqueado"])) > 0
+            ]
+            stakers = sorted(stakers_raw, key=lambda x: x["stk"], reverse=True)[:10]
+            tot_staking = sum((x["stk"] for x in stakers_raw), Decimal("0"))
         except Exception:
-            stakers, tot_staking = [], 0.0
+            stakers, tot_staking = [], Decimal("0")
         try:
             aliases = dict(conn.execute("SELECT direccion, alias FROM alias_directorio").fetchall())
         except Exception:
@@ -52,8 +67,8 @@ def explorer_completo():
     pct_halving = round(((altura % halving_cada) / halving_cada) * 100, 2)
 
     # Cubos superiores (siempre visibles como en mempool.space)
-    tot_pend_dun = sum(float(t["dun"]) for t in pendientes)
-    tot_fees_pend = sum(float(t["comision_dun"]) for t in pendientes)
+    tot_pend_dun = sum((Decimal(str(t["dun"])) for t in pendientes), Decimal("0"))
+    tot_fees_pend = sum((Decimal(str(t["comision_dun"])) for t in pendientes), Decimal("0"))
     cubo_pend = f"""
     <div class="cubo cubo-pend">
         <div class="c-head"><span>Próximo #{altura + 1}</span><span>MEMPOOL</span></div>
@@ -73,8 +88,8 @@ def explorer_completo():
         cubos_conf += f"""
         <div class="cubo" style="background:{grad};">
             <div class="c-head"><span>#{b['indice']}</span><span>{html.escape(c_tag)}</span></div>
-            <div class="c-big">+{b['recompensa']} DUN</div>
-            <div class="c-mid">Dif {b['dificultad']}</div>
+            <div class="c-big">+{html.escape(str(b['recompensa']))} DUN</div>
+            <div class="c-mid">Dif {int(b['dificultad'])}</div>
             <div class="c-foot">{t_txt} • {html.escape(str(b['hash'])[:8])}</div>
         </div>"""
 
@@ -133,7 +148,7 @@ def explorer_completo():
         filas_stk = ""
         for idx, s in enumerate(stakers, 1):
             dir_s = s["direccion"]
-            etiqueta = f"<b>@{html.escape(aliases[dir_s])}</b> ({dir_s[:10]}...)" if dir_s in aliases else f"<code>{dir_s[:18]}...</code>"
+            etiqueta = f"<b>{html.escape(aliases[dir_s])}</b> ({html.escape(dir_s[:10])}...)" if dir_s in aliases else f"<code>{html.escape(dir_s[:18])}...</code>"
             pct_s = round((s["stk"] / tot_staking) * 100, 2) if tot_staking > 0 else 0
             filas_stk += f"<tr><td>#{idx}</td><td>{etiqueta}</td><td><b>{s['stk']:.4f} DUN</b></td><td style='color:#10b981;'>{pct_s}% del Pool</td></tr>"
         if not filas_stk:
@@ -164,7 +179,7 @@ def explorer_completo():
         filas_tx = ""
         for t in list(pendientes) + list(confirmadas):
             est = "<span class='tag-pend'>EN MEMPOOL</span>" if t["bloque_indice"] == -1 else f"<span class='tag-ok'>BLOQUE #{t['bloque_indice']}</span>"
-            filas_tx += f"<tr><td style='font-family:monospace;color:#38bdf8;'>{html.escape(t['tx_hash'][:16])}...</td><td>{html.escape(t['de'][:10])}... → {html.escape(t['para'][:10])}...</td><td><b>{t['dun']} DUN</b></td><td style='color:#10b981;'>{t['comision_dun']}</td><td>{est}</td></tr>"
+            filas_tx += f"<tr><td style='font-family:monospace;color:#38bdf8;'>{html.escape(str(t['tx_hash'])[:16])}...</td><td>{html.escape(str(t['de'])[:10])}... → {html.escape(str(t['para'])[:10])}...</td><td><b>{html.escape(str(t['dun']))} DUN</b></td><td style='color:#10b981;'>{html.escape(str(t['comision_dun']))}</td><td>{est}</td></tr>"
         if not filas_tx:
             filas_tx = "<tr><td colspan='5' style='text-align:center;color:#64748b;padding:22px;'>Aún no hay transacciones en la red. Envía un pago desde tu Wallet para verlo aparecer en vivo en el cubo naranja.</td></tr>"
         contenido_tab = f"""

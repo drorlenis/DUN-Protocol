@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https: http:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; media-src 'self' blob:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https: http:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; media-src 'self' blob:;">
 <meta name="theme-color" content="#090d16">
 <link rel="manifest" href="/manifest.json">
 <title>DUN Wallet — App Oficial Poscuántica</title>
@@ -173,6 +173,10 @@ let fallosPares = JSON.parse(localStorage.getItem("dun_fallos_pares") || "{}");
 
 let semillaMemoria = null;
 let dirMemoria = null;
+let privKeyMemoria = null;
+let pubHexMemoria = null;
+let jwkPrivMemoria = null;
+let _ultimoBenchNodo = 0;
 let saldoNum = 0;
 let minando = false, hashes = 0, bloquesMovilGanados = 0, timerInactivo = null, streamCam = null;
 
@@ -225,7 +229,8 @@ function absorberParesRemotos(listaPares) {
   if (cambio) localStorage.setItem("dun_pares_seguros", JSON.stringify(guardados.slice(0, 40)));
 }
 
-async function seleccionarNodoMasCercano() {
+async function seleccionarNodoMasCercano(forzar) {
+  if (!forzar && (Date.now() - _ultimoBenchNodo) < 120000) return;
   const candidatos = obtenerPoolNodos().slice(0, 8);
   const pruebas = candidatos.map(async base => {
     const t0 = performance.now();
@@ -247,6 +252,7 @@ async function seleccionarNodoMasCercano() {
     try { guardados = JSON.parse(localStorage.getItem("dun_pares_seguros") || "[]"); } catch (e) {}
     guardados = [nodoActivo, ...guardados.filter(u => u !== nodoActivo)].slice(0, 40);
     localStorage.setItem("dun_pares_seguros", JSON.stringify(guardados));
+    _ultimoBenchNodo = Date.now();
     const el = document.getElementById("nodo-activo-txt");
     if (el) el.innerText = nodoActivo.replace(/^https?:\/\//, "") + " (" + res[0].ms + " ms)";
   }
@@ -283,21 +289,24 @@ async function sha256HexBytes(hexStr) {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function obtenerParAsimetrico(seedHex) {
+async function obtenerParAsimetrico(seedHex, jwkPrivArg, jwkPubArg) {
+  if (privKeyMemoria && pubHexMemoria && !jwkPrivArg) {
+    return { privKey: privKeyMemoria, pubHex: pubHexMemoria, jwkPriv: jwkPrivMemoria };
+  }
   const kPriv = "dun_ecdsa_priv_" + seedHex.slice(0, 16);
   const kPub = "dun_ecdsa_pub_" + seedHex.slice(0, 16);
-  let jwkPriv = localStorage.getItem(kPriv);
-  let jwkPub = localStorage.getItem(kPub);
+  let jwkPriv = jwkPrivArg || jwkPrivMemoria || localStorage.getItem(kPriv);
+  let jwkPub = jwkPubArg || pubHexMemoria || localStorage.getItem(kPub);
   if (!jwkPriv || !jwkPub) {
     const par = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
     jwkPriv = JSON.stringify(await crypto.subtle.exportKey("jwk", par.privateKey));
     const rawPub = await crypto.subtle.exportKey("raw", par.publicKey);
     jwkPub = Array.from(new Uint8Array(rawPub)).map(b => b.toString(16).padStart(2, "0")).join("");
-    localStorage.setItem(kPriv, jwkPriv);
-    localStorage.setItem(kPub, jwkPub);
   }
   const privKey = await crypto.subtle.importKey("jwk", JSON.parse(jwkPriv), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
-  return { privKey, pubHex: jwkPub };
+  privKeyMemoria = privKey; pubHexMemoria = jwkPub; jwkPrivMemoria = jwkPriv;
+  localStorage.removeItem(kPriv); localStorage.removeItem(kPub);
+  return { privKey, pubHex: jwkPub, jwkPriv: jwkPriv };
 }
 
 async function derivarClaveAes(pin, salt) {
@@ -311,35 +320,39 @@ async function derivarClaveAes(pin, salt) {
   );
 }
 
-function dibujarQrTradicional(canvas, texto) {
-  const size = 21, scale = 8, pad = 12;
-  canvas.width = canvas.height = size * scale + pad * 2;
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const finder = (ox, oy) => {
-    ctx.fillStyle = "#000000"; ctx.fillRect(pad + ox*scale, pad + oy*scale, 7*scale, 7*scale);
-    ctx.fillStyle = "#ffffff"; ctx.fillRect(pad + (ox+1)*scale, pad + (oy+1)*scale, 5*scale, 5*scale);
-    ctx.fillStyle = "#000000"; ctx.fillRect(pad + (ox+2)*scale, pad + (oy+2)*scale, 3*scale, 3*scale);
-  };
-  finder(0, 0); finder(size - 7, 0); finder(0, size - 7);
-  ctx.fillStyle = "#000000";
-  let seed = 0;
-  for (let i = 0; i < texto.length; i++) seed = ((seed << 5) - seed + texto.charCodeAt(i)) | 0;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      if ((x < 8 && y < 8) || (x >= size - 8 && y < 8) || (x < 8 && y >= size - 8)) continue;
-      if (x === 6 || y === 6) {
-        if ((x + y) % 2 === 0) ctx.fillRect(pad + x*scale, pad + y*scale, scale, scale);
-        continue;
-      }
-      seed = (seed * 1664525 + 1013904223) | 0;
-      if (((seed >>> 16) & 1) === 1) ctx.fillRect(pad + x*scale, pad + y*scale, scale, scale);
-    }
+async function dibujarQrTradicional(canvas, texto) {
+  const box = canvas.parentElement;
+  try {
+    const r = await fetchConTimeout(nodoActivo + "/qr?texto=" + encodeURIComponent(texto), {}, 8000);
+    if (!r.ok) throw new Error("QR HTTP " + r.status);
+    const urlObj = URL.createObjectURL(await r.blob());
+    let img = box.querySelector("img.qr-real");
+    if (!img) { img = document.createElement("img"); img.className = "qr-real"; img.width = 180; img.height = 180; box.appendChild(img); }
+    img.src = urlObj; canvas.style.display = "none";
+  } catch (e) {
+    canvas.style.display = "block";
+    const ctx = canvas.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#0f172a"; ctx.font = "12px sans-serif"; ctx.fillText("Sin red para QR", 38, 95);
   }
 }
 
-async function verificarIntegridadCadenaLigera(bloques) { if (!Array.isArray(bloques) || !bloques.length || bloques[0].hash !== GENESIS_OFICIAL) return false; for (let i = 1; i < bloques.length; i++) { if (bloques[i].hash_anterior !== bloques[i - 1].hash) return false; } return true; }
+async function verificarIntegridadCadenaLigera(bloques) {
+  if (!Array.isArray(bloques) || !bloques.length || bloques[0].hash !== GENESIS_OFICIAL) return false;
+  const carriles = { MOVIL: 0.40, PC: 0.30, ASIC: 0.30 };
+  for (let i = 1; i < bloques.length; i++) {
+    if (Number(bloques[i].indice) !== Number(bloques[i - 1].indice) + 1 || bloques[i].hash_anterior !== bloques[i - 1].hash) return false;
+  }
+  const inicio = Math.max(1, bloques.length - 15);
+  for (let i = inicio; i < bloques.length; i++) {
+    const b = bloques[i], ratio = carriles[b.carril];
+    if (!ratio || !String(b.hash).startsWith(b.carril === "MOVIL" ? "00" : "000")) return false;
+    const rec = parseFloat(b.recompensa);
+    if (!isFinite(rec) || rec < 0 || rec > (50 * ratio + 0.00000001)) return false;
+    const hCalc = await sha256Hex(String(b.indice) + b.minero + b.carril + b.recompensa + b.hash_anterior + b.nonce);
+    if (hCalc !== b.hash) return false;
+  }
+  return true;
+}
 async function _oldVerif(bloques) {
   if (!Array.isArray(bloques) || bloques.length === 0) return false;
   if (bloques[0].indice === 0 && bloques[0].hash !== GENESIS_OFICIAL) return false;
@@ -406,7 +419,49 @@ async function broadcastMalla(ruta, payloadObj) {
   return Promise.any(envios);
 }
 
-async function recuperarPorAliasPin(){const pin=document.getElementById("pin-input").value.trim();let al=document.getElementById("rec-alias-in").value.trim().toLowerCase();if(pin.length < 8){alert("Por seguridad anti-fuerza bruta, usa una clave de recuperacion de al menos 8 caracteres arriba.");return;}if(!al){alert("Escribe tu @alias.");return;}if(!al.startsWith("@"))al="@"+al;try{const r=await fetchMallaConsenso("/api/recuperar_alias?alias="+encodeURIComponent(al));const d=r.data;if(!d||!d.ok){alert(d&&d.error?d.error:"Alias no encontrado.");return;}if(!d.boveda_cifrada){alert("Este @alias fue registrado antes de activar el respaldo cifrado en red. Usa tu Llave Privada de 64 caracteres abajo.");return;}const obj=JSON.parse(d.boveda_cifrada);const key=await derivarClaveAes(pin,new Uint8Array(obj.salt));const dec=await crypto.subtle.decrypt({name:"AES-GCM",iv:new Uint8Array(obj.iv)},key,new Uint8Array(obj.ct));const seed=new TextDecoder().decode(dec);if(obj.jwkPriv&&obj.jwkPub){localStorage.setItem("dun_ecdsa_priv_"+seed.slice(0,16),obj.jwkPriv);localStorage.setItem("dun_ecdsa_pub_"+seed.slice(0,16),obj.jwkPub);}localStorage.setItem("dun_boveda_aes",JSON.stringify({dir:d.direccion,salt:obj.salt,iv:obj.iv,ct:obj.ct}));alert("Boveda "+al+" recuperada con exito. Pulsa Desbloquear Boveda.");location.reload();}catch(e){alert("PIN incorrecto o error al descifrar respaldo de red.");}}async function importarLlaveMovil(){const pin=document.getElementById("pin-input").value.trim();const raw=document.getElementById("imp-seed-in").value.trim().toLowerCase();if(!/^[0-9]{4,6}$/.test(pin)){alert("Escribe primero un PIN de 4 a 6 digitos arriba.");return;}if(!/^[0-9a-f]{64}$/.test(raw)){alert("Pega una llave privada valida de 64 caracteres hexadecimales.");return;}const par=await obtenerParAsimetrico(raw);const dir="DUN1_"+(await sha256HexBytes(par.pubHex)).slice(0,32);const salt=crypto.getRandomValues(new Uint8Array(16));const iv=crypto.getRandomValues(new Uint8Array(12));const key=await derivarClaveAes(pin,salt);const cif=await crypto.subtle.encrypt({name:"AES-GCM",iv:iv},key,new TextEncoder().encode(raw));localStorage.setItem("dun_boveda_aes",JSON.stringify({dir:dir,salt:Array.from(salt),iv:Array.from(iv),ct:Array.from(new Uint8Array(cif))}));alert("Boveda restaurada ("+dir.slice(0,12)+"...). Pulsa Desbloquear Boveda.");location.reload();}
+async function recuperarPorAliasPin(){
+  const claveRec=document.getElementById("pin-input").value.trim();
+  let al=document.getElementById("rec-alias-in").value.trim().toLowerCase();
+  if(claveRec.length<8){alert("Escribe arriba tu Clave de Recuperacion (minimo 8 caracteres).");return;}
+  if(!al){alert("Escribe tu @alias.");return;}
+  if(!al.startsWith("@"))al="@"+al;
+  try{
+    const r=await fetchMallaConsenso("/api/recuperar_alias?alias="+encodeURIComponent(al));
+    const d=r.data;
+    if(!d||!d.ok){alert(d&&d.error?d.error:"Alias no encontrado.");return;}
+    if(!d.boveda_cifrada){alert("Este @alias no tiene respaldo cifrado en red.");return;}
+    const obj=JSON.parse(d.boveda_cifrada);
+    const key=await derivarClaveAes(claveRec,new Uint8Array(obj.salt));
+    const dec=await crypto.subtle.decrypt({name:"AES-GCM",iv:new Uint8Array(obj.iv)},key,new Uint8Array(obj.ct));
+    const decStr=new TextDecoder().decode(dec);
+    const payload=decStr.startsWith("{")?JSON.parse(decStr):{seed:decStr,jwkPriv:obj.jwkPriv||"",jwkPub:obj.jwkPub||""};
+    const nuevoPin=prompt("Boveda "+al+" descifrada. Crea un PIN numerico de 4 a 6 digitos para este telefono:");
+    if(!nuevoPin||!/^[0-9]{4,6}$/.test(nuevoPin.trim())){alert("PIN invalido (4-6 digitos).");return;}
+    const saltP=crypto.getRandomValues(new Uint8Array(16)), ivP=crypto.getRandomValues(new Uint8Array(12));
+    const keyP=await derivarClaveAes(nuevoPin.trim(),saltP);
+    const cifP=await crypto.subtle.encrypt({name:"AES-GCM",iv:ivP},keyP,new TextEncoder().encode(JSON.stringify(payload)));
+    localStorage.setItem("dun_boveda_aes",JSON.stringify({dir:d.direccion,salt:Array.from(saltP),iv:Array.from(ivP),ct:Array.from(new Uint8Array(cifP))}));
+    alert("Boveda "+al+" restaurada. Ingresa tu nuevo PIN y pulsa Desbloquear Boveda."); location.reload();
+  }catch(e){alert("Clave incorrecta o error al descifrar respaldo de red.");}
+}
+async function importarLlaveMovil(){
+  const pin=document.getElementById("pin-input").value.trim();
+  const rawTxt=document.getElementById("imp-seed-in").value.trim();
+  if(!/^[0-9]{4,6}$/.test(pin)){alert("Escribe primero un PIN de 4 a 6 digitos arriba.");return;}
+  let payload=null, par=null;
+  if(rawTxt.startsWith("{")){
+    try{const p=JSON.parse(rawTxt);if(p.seed&&p.jwkPriv&&p.jwkPub){par=await obtenerParAsimetrico(p.seed,p.jwkPriv,p.jwkPub);payload={seed:p.seed,jwkPriv:par.jwkPriv,jwkPub:par.pubHex};}}catch(e){}
+  }else if(/^[0-9a-f]{64}$/i.test(rawTxt)){
+    const raw=rawTxt.toLowerCase();par=await obtenerParAsimetrico(raw);payload={seed:raw,jwkPriv:par.jwkPriv,jwkPub:par.pubHex};
+  }
+  if(!payload||!par){alert("Pega tu respaldo JSON completo o una llave de 64 hex.");return;}
+  const dir="DUN1_"+(await sha256HexBytes(par.pubHex)).slice(0,32);
+  const salt=crypto.getRandomValues(new Uint8Array(16)), iv=crypto.getRandomValues(new Uint8Array(12));
+  const key=await derivarClaveAes(pin,salt);
+  const cif=await crypto.subtle.encrypt({name:"AES-GCM",iv:iv},key,new TextEncoder().encode(JSON.stringify(payload)));
+  localStorage.setItem("dun_boveda_aes",JSON.stringify({dir:dir,salt:Array.from(salt),iv:Array.from(iv),ct:Array.from(new Uint8Array(cif))}));
+  alert("Boveda restaurada ("+dir.slice(0,12)+"...). Pulsa Desbloquear Boveda."); location.reload();
+}
 function resetearBovedaPin(){if(confirm("Esto borrara la boveda cifrada local de este telefono para crear una nueva o importar tu llave privada. Continuar?")){localStorage.removeItem("dun_boveda_aes");localStorage.removeItem("dun_fallos_pin");localStorage.removeItem("dun_bloq_hasta");location.reload();}}
 async function procesarPin() {
   const bloqHasta = parseInt(localStorage.getItem("dun_bloq_hasta") || "0");
@@ -422,42 +477,31 @@ async function procesarPin() {
   const bovedaGuardada = localStorage.getItem("dun_boveda_aes");
   try {
     if (!bovedaGuardada) {
-      const entropia = new Uint8Array(32);
-      crypto.getRandomValues(entropia);
+      const entropia = new Uint8Array(32); crypto.getRandomValues(entropia);
       const seed = Array.from(entropia).map(b => b.toString(16).padStart(2, "0")).join("");
       const parNuevo = await obtenerParAsimetrico(seed);
       const dir = "DUN1_" + (await sha256HexBytes(parNuevo.pubHex)).slice(0, 32);
-      const salt = crypto.getRandomValues(new Uint8Array(16));
-      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
       const key = await derivarClaveAes(pin, salt);
-      const cifrado = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, key, new TextEncoder().encode(seed));
-      localStorage.setItem("dun_boveda_aes", JSON.stringify({
-        dir: dir,
-        salt: Array.from(salt),
-        iv: Array.from(iv),
-        ct: Array.from(new Uint8Array(cifrado))
-      }));
-      semillaMemoria = seed;
-      dirMemoria = dir;
+      const payload = JSON.stringify({ seed: seed, jwkPriv: parNuevo.jwkPriv, jwkPub: parNuevo.pubHex });
+      const cifrado = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, key, new TextEncoder().encode(payload));
+      localStorage.setItem("dun_boveda_aes", JSON.stringify({ dir: dir, salt: Array.from(salt), iv: Array.from(iv), ct: Array.from(new Uint8Array(cifrado)) }));
+      semillaMemoria = seed; dirMemoria = dir;
     } else {
       const obj = JSON.parse(bovedaGuardada);
       const key = await derivarClaveAes(pin, new Uint8Array(obj.salt));
-      const descifrado = await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv: new Uint8Array(obj.iv) },
-        key,
-        new Uint8Array(obj.ct)
-      );
-      semillaMemoria = new TextDecoder().decode(descifrado);
-      const dirV3 = "DUN1_" + (await sha256Hex(semillaMemoria)).slice(0, 32);
-      if (dirV3 === DIR_FUNDADORA) {
-        dirMemoria = dirV3;
-      } else {
-        const parAct = await obtenerParAsimetrico(semillaMemoria);
-        dirMemoria = "DUN1_" + (await sha256HexBytes(parAct.pubHex)).slice(0, 32);
-      }
-      if (obj.dir !== dirMemoria) {
-        obj.dir = dirMemoria;
-        localStorage.setItem("dun_boveda_aes", JSON.stringify(obj));
+      const descifrado = await crypto.subtle.decrypt({ name: "AES-GCM", iv: new Uint8Array(obj.iv) }, key, new Uint8Array(obj.ct));
+      const textoDec = new TextDecoder().decode(descifrado);
+      let jwkPriv = null, jwkPub = null;
+      if (textoDec.startsWith("{")) { const parsed = JSON.parse(textoDec); semillaMemoria = parsed.seed; jwkPriv = parsed.jwkPriv; jwkPub = parsed.jwkPub; }
+      else { semillaMemoria = textoDec; }
+      const parAct = await obtenerParAsimetrico(semillaMemoria, jwkPriv, jwkPub);
+      dirMemoria = "DUN1_" + (await sha256HexBytes(parAct.pubHex)).slice(0, 32);
+      if (!textoDec.startsWith("{") || obj.dir !== dirMemoria) {
+        const saltN = crypto.getRandomValues(new Uint8Array(16)), ivN = crypto.getRandomValues(new Uint8Array(12));
+        const keyN = await derivarClaveAes(pin, saltN);
+        const cifN = await crypto.subtle.encrypt({ name: "AES-GCM", iv: ivN }, keyN, new TextEncoder().encode(JSON.stringify({ seed: semillaMemoria, jwkPriv: parAct.jwkPriv, jwkPub: parAct.pubHex })));
+        localStorage.setItem("dun_boveda_aes", JSON.stringify({ dir: dirMemoria, salt: Array.from(saltN), iv: Array.from(ivN), ct: Array.from(new Uint8Array(cifN)) }));
       }
     }
     localStorage.setItem("dun_fallos_pin", "0");
@@ -485,6 +529,9 @@ async function procesarPin() {
 function bloquearWallet() {
   minando = false;
   semillaMemoria = null;
+  privKeyMemoria = null;
+  pubHexMemoria = null;
+  jwkPrivMemoria = null;
   clearTimeout(timerInactivo);
   if (streamCam) { streamCam.getTracks().forEach(t => t.stop()); streamCam = null; }
   document.getElementById("seed-txt").innerText = "••••••••••••";
@@ -495,7 +542,7 @@ function bloquearWallet() {
 
 function revelarSeed() {
   const el = document.getElementById("seed-txt");
-  el.innerText = (el.innerText === "••••••••••••") ? semillaMemoria : "••••••••••••";
+  el.innerText = (el.innerText === "••••••••••••") ? JSON.stringify({ seed: semillaMemoria, jwkPriv: jwkPrivMemoria, jwkPub: pubHexMemoria }) : "••••••••••••";
 }
 
 function copiarDir() {
@@ -573,11 +620,18 @@ async function registrarAliasMovil() {
   est.innerText = "Firmando alias con llave privada...";
   try {
     const parFirm = await obtenerParAsimetrico(semillaMemoria);
-    const msgAlias = "ALIAS:" + al + ":" + dirMemoria;
+    const claveRec = prompt("Crea una Clave de Recuperacion en Red (minimo 8 caracteres) para proteger tu respaldo de @alias:");
+    if (!claveRec || claveRec.trim().length < 8) { alert("La clave de recuperacion debe tener al menos 8 caracteres."); btn.disabled = false; return; }
+    const saltR = crypto.getRandomValues(new Uint8Array(16)), ivR = crypto.getRandomValues(new Uint8Array(12));
+    const keyR = await derivarClaveAes(claveRec.trim(), saltR);
+    const secretoPlano = JSON.stringify({ seed: semillaMemoria, jwkPriv: parFirm.jwkPriv, jwkPub: parFirm.pubHex });
+    const cifR = await crypto.subtle.encrypt({ name: "AES-GCM", iv: ivR }, keyR, new TextEncoder().encode(secretoPlano));
+    const bovStr = JSON.stringify({ dir: dirMemoria, salt: Array.from(saltR), iv: Array.from(ivR), ct: Array.from(new Uint8Array(cifR)) });
+    const msgAlias = "ALIAS:" + al + ":" + dirMemoria + ":" + (await sha256Hex(bovStr));
     const sigBuf = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, parFirm.privKey, new TextEncoder().encode(msgAlias));
     const sigHex = Array.from(new Uint8Array(sigBuf)).map(b => b.toString(16).padStart(2, "0")).join("");
     const firmaPq = parFirm.pubHex + ":" + sigHex;
-    const claveRec = prompt("Crea una Clave de Recuperacion en Red (minimo 8 caracteres) para proteger tu respaldo de @alias:"); if (!claveRec || claveRec.trim().length < 8) { alert("La clave de recuperacion debe tener al menos 8 caracteres."); btn.disabled = false; return; } const saltR = crypto.getRandomValues(new Uint8Array(16)); const ivR = crypto.getRandomValues(new Uint8Array(12)); const keyR = await derivarClaveAes(claveRec.trim(), saltR); const cifR = await crypto.subtle.encrypt({name:"AES-GCM",iv:ivR}, keyR, new TextEncoder().encode(semillaMemoria)); const bovObj = { dir: dirMemoria, salt: Array.from(saltR), iv: Array.from(ivR), ct: Array.from(new Uint8Array(cifR)) }; bovObj.jwkPriv = localStorage.getItem("dun_ecdsa_priv_" + semillaMemoria.slice(0, 16)) || ""; bovObj.jwkPub = localStorage.getItem("dun_ecdsa_pub_" + semillaMemoria.slice(0, 16)) || ""; const res = await broadcastMalla("/api/registrar_alias", { alias: al, direccion: dirMemoria, firma_pq: firmaPq, boveda_cifrada: JSON.stringify(bovObj) });
+    const res = await broadcastMalla("/api/registrar_alias", { alias: al, direccion: dirMemoria, firma_pq: firmaPq, boveda_cifrada: bovStr });
     if (res && res.ok) {
       est.innerText = "¡Usuario " + al + " registrado y verificado en la red!";
       sincronizarMalla(false);
@@ -658,11 +712,11 @@ function irTab(n) {
   if (tab) tab.classList.add("act");
 }
 
-window._tasaDunUsd=0;window._miStakingDun=0;function calcUsdMovil(v){const u=parseFloat(v||"0");const inp=document.getElementById("tx-monto");if(inp&&window._tasaDunUsd>0&&u>0)inp.value=(u/window._tasaDunUsd).toFixed(4);}function setPctStaking(p){const el=document.getElementById("stk-monto-in");if(el)el.value=(Math.floor((saldoNum*p)*10000)/10000).toFixed(4);}async function ejecutarStakingMovil(accion){if(!semillaMemoria||!dirMemoria){alert("Desbloquea tu boveda primero.");return;}const est=document.getElementById("stk-movil-est");const mVal=accion==="bloquear"?parseFloat(document.getElementById("stk-monto-in").value||"0"):0;if(accion==="bloquear"&&(!isFinite(mVal)||mVal<=0)){alert("Ingresa un monto valido.");return;}const montoStr=accion==="bloquear"?mVal.toFixed(8):"0";const arr=new Uint8Array(16);crypto.getRandomValues(arr);const nonce=Array.from(arr).map(b=>b.toString(16).padStart(2,"0")).join("");est.innerText="Firmando operacion de Staking...";try{const par=await obtenerParAsimetrico(semillaMemoria);const msg="STAKING:"+accion+":"+dirMemoria+":"+montoStr+":"+nonce;const sig=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},par.privKey,new TextEncoder().encode(msg));const sigHex=Array.from(new Uint8Array(sig)).map(b=>b.toString(16).padStart(2,"0")).join("");const res=await broadcastMalla("/api/staking_movil",{accion:accion,direccion:dirMemoria,monto:montoStr,tx_nonce:nonce,firma_pq:par.pubHex+":"+sigHex});if(res&&res.ok){est.innerText=res.msg||"Staking actualizado";sincronizarMalla(false);}else{est.innerText="Aviso: "+(res.error||"No se pudo procesar");}}catch(e){est.innerText="Error de red en Staking.";}}async function cargarExtrasMovil(data){try{const r=await fetchMallaConsenso("/api/precio_dun");if(r&&r.data&&r.data.precio_usd){window._tasaDunUsd=parseFloat(r.data.precio_usd)||0;const el=document.getElementById("m-tasa-usd");if(el)el.innerText=window._tasaDunUsd.toFixed(2);}}catch(e){}if(data&&Array.isArray(data.alias)&&dirMemoria){const fa=data.alias.find(x=>x.direccion===dirMemoria);if(fa&&fa.alias){localStorage.setItem("dun_alias_"+dirMemoria,fa.alias);const wp=document.getElementById("wallet-alias-pill");if(wp)wp.innerText=fa.alias+" (Cedula Verificada)";const bx=document.getElementById("alias-registrado-box");const ix=document.getElementById("alias-box-input");if(bx){bx.innerText=fa.alias+" (Cedula Inmutable)";bx.style.display="block";}if(ix)ix.style.display="none";}}if(data&&Array.isArray(data.staking)&&dirMemoria){const ms=data.staking.find(x=>x.direccion===dirMemoria);window._miStakingDun=ms?(parseFloat(ms.monto_bloqueado||0)+parseFloat(ms.recompensas_pendientes||0)):0;const eu=document.getElementById("stk-user-txt");if(eu)eu.innerText=window._miStakingDun.toFixed(4);const pm=document.getElementById("stk-panel-mi");if(pm)pm.innerText=window._miStakingDun.toFixed(4)+" DUN";}if(data&&data.staking_global){const eg=document.getElementById("stk-glob-txt");if(eg)eg.innerText=parseFloat(data.staking_global.total_staked||0).toFixed(2);const pg=document.getElementById("stk-panel-glob");if(pg)pg.innerText=parseFloat(data.staking_global.total_staked||0).toFixed(2)+" DUN";}}
+window._tasaDunUsd=0;window._miStakingDun=0;window._miStakingBloq=0;function calcUsdMovil(v){const u=parseFloat(v||"0");const inp=document.getElementById("tx-monto");if(inp&&window._tasaDunUsd>0&&u>0)inp.value=(u/window._tasaDunUsd).toFixed(4);}function setPctStaking(p){const el=document.getElementById("stk-monto-in");if(el)el.value=(Math.floor((saldoNum*p)*10000)/10000).toFixed(4);}async function ejecutarStakingMovil(accion){if(!semillaMemoria||!dirMemoria){alert("Desbloquea tu boveda primero.");return;}const est=document.getElementById("stk-movil-est");const mVal=accion==="bloquear"?parseFloat(document.getElementById("stk-monto-in").value||"0"):0;if(accion==="bloquear"&&(!isFinite(mVal)||mVal<=0)){alert("Ingresa un monto valido.");return;}const montoStr=accion==="bloquear"?mVal.toFixed(8):"0";const arr=new Uint8Array(16);crypto.getRandomValues(arr);const nonce=Array.from(arr).map(b=>b.toString(16).padStart(2,"0")).join("");est.innerText="Firmando operacion de Staking...";try{const par=await obtenerParAsimetrico(semillaMemoria);const msg="STAKING:"+accion+":"+dirMemoria+":"+montoStr+":"+nonce;const sig=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},par.privKey,new TextEncoder().encode(msg));const sigHex=Array.from(new Uint8Array(sig)).map(b=>b.toString(16).padStart(2,"0")).join("");const res=await broadcastMalla("/api/staking_movil",{accion:accion,direccion:dirMemoria,monto:montoStr,tx_nonce:nonce,firma_pq:par.pubHex+":"+sigHex});if(res&&res.ok){est.innerText=res.msg||"Staking actualizado";sincronizarMalla(false);}else{est.innerText="Aviso: "+(res.error||"No se pudo procesar");}}catch(e){est.innerText="Error de red en Staking.";}}async function cargarExtrasMovil(data){try{const r=await fetchMallaConsenso("/api/precio_dun");if(r&&r.data&&r.data.precio_usd){window._tasaDunUsd=parseFloat(r.data.precio_usd)||0;const el=document.getElementById("m-tasa-usd");if(el)el.innerText=window._tasaDunUsd.toFixed(2);}}catch(e){}if(data&&Array.isArray(data.alias)&&dirMemoria){const fa=data.alias.find(x=>x.direccion===dirMemoria);if(fa&&fa.alias){localStorage.setItem("dun_alias_"+dirMemoria,fa.alias);const wp=document.getElementById("wallet-alias-pill");if(wp)wp.innerText=fa.alias+" (Cedula Verificada)";}}if(data&&Array.isArray(data.staking)&&dirMemoria){const ms=data.staking.find(x=>x.direccion===dirMemoria);window._miStakingBloq=ms?parseFloat(ms.monto_bloqueado||0):0;window._miStakingDun=ms?(window._miStakingBloq+parseFloat(ms.recompensas_pendientes||0)):0;const eu=document.getElementById("stk-user-txt");if(eu)eu.innerText=window._miStakingDun.toFixed(4);const pm=document.getElementById("stk-panel-mi");if(pm)pm.innerText=window._miStakingDun.toFixed(4)+" DUN";}if(data&&data.staking_global){const eg=document.getElementById("stk-glob-txt");if(eg)eg.innerText=parseFloat(data.staking_global.total_staked||0).toFixed(2);const pg=document.getElementById("stk-panel-glob");if(pg)pg.innerText=parseFloat(data.staking_global.total_staked||0).toFixed(2)+" DUN";}}
 async function sincronizarMalla(manual) {
   if (!semillaMemoria) return;
   try {
-    await seleccionarNodoMasCercano();
+    await seleccionarNodoMasCercano(manual);
     try { const reFast = await fetchMallaConsenso("/api/estado_red"); if (reFast && reFast.data && reFast.data.altura) { document.getElementById("altura-txt").innerText = "#" + reFast.data.altura; document.getElementById("net-status").innerText = "Malla P2P"; } } catch (e0) {}
     const res = await fetchMallaConsenso("/api/cadena_completa");
     const data = res.data;
@@ -674,8 +728,7 @@ async function sincronizarMalla(manual) {
         localStorage.setItem("dun_pares_seguros", JSON.stringify(Array.from(new Set([...actuales, ...nuevos])).slice(0, 16)));
       }
       localStorage.setItem("dun_cadena_cache", JSON.stringify(data.bloques.slice(-30)));
-      if (data && Array.isArray(data.alias) && dirMemoria) { const foundA = data.alias.find(x => x.direccion === dirMemoria); if (foundA && foundA.alias) { localStorage.setItem("dun_alias_" + dirMemoria, foundA.alias); const boxA = document.getElementById("alias-registrado-box"); const inpA = document.getElementById("alias-box-input"); if (boxA) { boxA.innerText = foundA.alias; boxA.style.display = "block"; } if (inpA) inpA.style.display = "none"; } }
-      cargarExtrasMovil(data); actualizarUI(data.bloques, [...(data.transacciones || []), ...(data.mempool || [])], "Malla P2P (" + obtenerPoolNodos().length + ") ●");
+      await cargarExtrasMovil(data); actualizarUI(data.bloques, [...(data.transacciones || []), ...(data.mempool || [])], "Malla P2P (" + obtenerPoolNodos().length + ") ●");
       return;
     }
   } catch (e) { const elN=document.getElementById("nodo-activo-txt"); if (elN) elN.innerText = "Error red: " + (e && e.message ? e.message : "Fallo DNS/Red"); }
@@ -694,7 +747,7 @@ function actualizarUI(bloques, txs, estadoTxt) {
     const monto = parseFloat(t.dun || 0);
     const fee = parseFloat(t.comision_dun || 0);
     if (!isFinite(monto) || monto <= 0 || !isFinite(fee) || fee < 0) return;
-    if (t.para === dirMemoria && Number(t.bloque_indice) > 0) saldo += monto;
+    if (t.para === dirMemoria && Number(t.bloque_indice) >= 0) saldo += monto;
     if (t.de === dirMemoria) saldo -= (monto + fee);
   });
   if (estadoTxt.includes("Malla P2P")) {
@@ -703,7 +756,7 @@ function actualizarUI(bloques, txs, estadoTxt) {
     const guardado = parseFloat(localStorage.getItem("dun_saldo_" + dirMemoria) || "0");
     if (guardado > saldo) saldo = guardado;
   }
-  saldoNum = Math.max(0, saldo - (window._miStakingDun || 0));
+  saldoNum = Math.max(0, saldo - (window._miStakingBloq || 0));
   document.getElementById("saldo-txt").innerText = saldoNum.toFixed(4);
   document.getElementById("disp-enviar").innerText = saldoNum.toFixed(4);
 }
