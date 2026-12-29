@@ -147,7 +147,12 @@ def guardar_par(url_par):
         with open(ARCHIVO_PARES, "w") as f:
             json.dump(list(pares), f, indent=2)
 
-def permitir_peticion_api(ip, limite_por_min=15):
+def permitir_peticion_api(ip, limite_por_min=300):
+    if ip in ("127.0.0.1", "::1"):
+        cf_ip = request.headers.get("CF-Connecting-IP", "").strip()
+        if cf_ip:
+            ip = cf_ip
+    limite_por_min = max(limite_por_min, 300)
     ahora = time.time()
     tiempos = [t for t in historial_api_ip.get(ip, []) if (ahora - t) < 60]
     if len(tiempos) >= limite_por_min:
@@ -913,6 +918,8 @@ def api_cadena_completa():
         txs = [dict(r) for r in conn.execute("SELECT * FROM transacciones WHERE bloque_indice >= 0 ORDER BY id ASC").fetchall()]
         alias = [dict(r) for r in conn.execute("SELECT * FROM alias_directorio").fetchall()]
         mempool = [dict(r) for r in conn.execute("SELECT * FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC LIMIT 500").fetchall()]
+        staking = [dict(r) for r in conn.execute("SELECT * FROM staking_usuarios").fetchall()]
+        stk_g = dict(conn.execute("SELECT * FROM estado_staking_global WHERE id = 1").fetchone() or {})
     finally:
         conn.close()
     return {"bloques": bloques, "transacciones": txs, "mempool": mempool, "alias": alias, "staking": staking, "staking_global": stk_g, "pares": cargar_pares()}
