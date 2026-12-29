@@ -142,7 +142,9 @@ def guardar_par(url_par):
     if not es_par_seguro(url_limpia):
         return
     pares = set(cargar_pares())
-    if url_limpia not in pares and len(pares) < 500:
+    hosts_existentes = {urlparse(u).hostname for u in pares}
+    host_nuevo = urlparse(url_limpia).hostname
+    if url_limpia not in pares and host_nuevo not in hosts_existentes and len(pares) < 64:
         pares.add(url_limpia)
         with open(ARCHIVO_PARES, "w") as f:
             json.dump(list(pares), f, indent=2)
@@ -667,6 +669,8 @@ def api_transmitir_tx():
 
     if not (es_direccion_valida(de_dir) and es_direccion_valida(para_dir) and de_dir != para_dir and monto_dec and fee_dec):
         return {"error": "Transaccion invalida"}, 400
+    if monto_dec < Decimal("0.001") or fee_dec < Decimal("0.0001"):
+        return {"error": "Monto minimo 0.001 DUN y comision minima 0.0001 DUN (Anti-Spam)"}, 400
     if fee_dec < calcular_comision_ultra_baja(monto_dec) or len(tx_hash) != 64 or ":" not in firma_pq:
         return {"error": "Formato de firma invalido"}, 400
     if tx_nonce:
