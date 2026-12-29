@@ -1,4 +1,4 @@
-const CACHE_NAME = "dun-pwa-v15-20261229";
+const CACHE_NAME = "dun-pwa-v16-20261229";
 const ASSETS = ["./", "./wallet.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", e => {
   self.skipWaiting();
