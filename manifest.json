@@ -1,7 +1,7 @@
 {
   "name": "DUN Wallet \u2014 Dinero Universal",
   "short_name": "DUN Wallet",
-  "start_url": "/wallet.html",
+  "start_url": "./wallet.html",
   "display": "standalone",
   "background_color": "#090d16",
   "theme_color": "#090d16",

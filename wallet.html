@@ -111,7 +111,7 @@
       </div>
       <video id="cam-qr" playsinline></video>
       <div class="row-in">
-        <input id="tx-monto" type="number" step="0.00000001" placeholder="Cantidad DUN">
+        <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:10px;margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-size:11px;color:#93c5fd;margin-bottom:6px"><span>Conversor DolarDUN (USD)</span><span>1 DUN = $<span id="m-tasa-usd">0.00</span> USD</span></div><input id="m-usd-in" type="number" step="0.01" placeholder="Escribe monto en $ USD para convertir a DUN" oninput="calcUsdMovil(this.value)" style="width:100%;padding:8px;border-radius:8px;border:1px solid #334155;background:#020617;color:#fff;font-size:12px;box-sizing:border-box"></div><input id="tx-monto" type="number" step="0.00000001" placeholder="Cantidad DUN">
         <button class="mini-btn" onclick="ponerMaxMovil()">MÁX</button>
       </div>
       <div style="font-size:11px;color:#94a3b8;margin-bottom:12px;">Comisión de red: 0.01% (mínimo 0.00001 DUN)</div>
@@ -674,7 +674,7 @@ async function sincronizarMalla(manual) {
       if (data && Array.isArray(data.alias) && dirMemoria) { const foundA = data.alias.find(x => x.direccion === dirMemoria); if (foundA && foundA.alias) { localStorage.setItem("dun_alias_" + dirMemoria, foundA.alias); const wp = document.getElementById("wallet-alias-pill"); if (wp) wp.innerText = foundA.alias + " (Cedula Verificada)"; const boxA = document.getElementById("alias-registrado-box"); const inpA = document.getElementById("alias-box-input"); if (boxA) { boxA.innerText = foundA.alias; boxA.style.display = "block"; } if (inpA) inpA.style.display = "none"; } }
       if (data && Array.isArray(data.staking) && dirMemoria) { const miS = data.staking.find(x => x.direccion === dirMemoria); window._miStakingDun = miS ? (parseFloat(miS.monto_bloqueado || 0) + parseFloat(miS.recompensas_pendientes || 0)) : 0; const elU = document.getElementById("stk-user-txt"); if (elU) elU.innerText = window._miStakingDun.toFixed(4); const pm=document.getElementById("stk-panel-mi"); if(pm) pm.innerText = window._miStakingDun.toFixed(4) + " DUN"; }
       if (data && data.staking_global) { const elG = document.getElementById("stk-glob-txt"); if (elG) elG.innerText = parseFloat(data.staking_global.total_staked || 0).toFixed(2); const pg=document.getElementById("stk-panel-glob"); if(pg) pg.innerText = parseFloat(data.staking_global.total_staked || 0).toFixed(2) + " DUN"; }
-      actualizarUI(data.bloques, [...(data.transacciones || []), ...(data.mempool || [])], "Malla P2P (" + obtenerPoolNodos().length + ") ●");
+      cargarPrecioDun(); cargarPrecioDun(); actualizarUI(data.bloques, [...(data.transacciones || []), ...(data.mempool || [])], "Malla P2P (" + obtenerPoolNodos().length + ") ●");
       return;
     }
   } catch (e) {}
