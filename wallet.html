@@ -662,6 +662,7 @@ async function sincronizarMalla(manual) {
         localStorage.setItem("dun_pares_seguros", JSON.stringify(Array.from(new Set([...actuales, ...nuevos])).slice(0, 16)));
       }
       localStorage.setItem("dun_cadena_cache", JSON.stringify(data.bloques.slice(-30)));
+      if (data && Array.isArray(data.alias) && dirMemoria) { const foundA = data.alias.find(x => x.direccion === dirMemoria); if (foundA && foundA.alias) { localStorage.setItem("dun_alias_" + dirMemoria, foundA.alias); const boxA = document.getElementById("alias-registrado-box"); const inpA = document.getElementById("alias-box-input"); if (boxA) { boxA.innerText = foundA.alias; boxA.style.display = "block"; } if (inpA) inpA.style.display = "none"; } }
       actualizarUI(data.bloques, [...(data.transacciones || []), ...(data.mempool || [])], "Malla P2P (" + obtenerPoolNodos().length + ") ●");
       return;
     }
