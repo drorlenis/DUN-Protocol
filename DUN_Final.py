@@ -485,7 +485,7 @@ HTML_BASE = """<!DOCTYPE html>
 <meta name="theme-color" content="#0b0e14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="/manifest.json">
-<title>DUN Wallet & Staking Libre</title>
+<title>DUN Wallet & Staking Libre</title> <span style="display:inline-flex;align-items:center;gap:5px;background:#78350f;border:1px solid #f59e0b;color:#fef3c7;padding:2px 8px 2px 3px;border-radius:999px;font-size:10px;font-weight:700;margin-left:8px;vertical-align:middle"><svg class="molino-dun" width="18" height="18" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="#d97706" stroke="#fef3c7" stroke-width="6"/><circle cx="50" cy="50" r="33" fill="none" stroke="#fde68a" stroke-width="9" stroke-dasharray="15 9"/><line x1="50" y1="14" x2="50" y2="86" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/><line x1="14" y1="50" x2="86" y2="50" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/><circle cx="50" cy="50" r="13" fill="#b45309" stroke="#ffffff" stroke-width="5"/></svg>Nodo Activo</span>  </div>  
 <style>
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
     body { margin: 0; padding: 16px; background: #0b0e14; color: #fff; display: flex; justify-content: center; }
@@ -516,7 +516,7 @@ HTML_BASE = """<!DOCTYPE html>
     .dir-box { background: #0b0e14; padding: 10px; border-radius: 12px; font-family: monospace; font-size: 11px; color: #94a3b8; word-break: break-all; margin: 10px 0; }
     .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
     .stat-box { background: #0b0e14; padding: 12px; border-radius: 14px; text-align: center; border: 1px solid #1e293b; }
-</style>
+@keyframes girar{100%{transform:rotate(360deg)}} .rueda-nodo{display:inline-block;width:14px;height:14px;border:2.5px solid #10b981;border-top-color:transparent;border-radius:50%;animation:girar 1.2s linear infinite;vertical-align:middle;margin-right:6px}@keyframes molino{from{transform:rotate(0deg)}to{transform:rotate(360deg)}} .molino-dun{width:36px;height:36px;min-width:36px;min-height:36px;border-radius:50%;animation:molino 3.5s linear infinite;transform-origin:50% 50%;display:block}@keyframes molino{from{transform:rotate(0deg)}to{transform:rotate(360deg)}} .molino-dun{width:22px!important;height:22px!important;min-width:22px!important;max-width:22px!important;border-radius:50%;animation:molino 3s linear infinite;transform-origin:50% 50%;display:inline-block;flex-shrink:0}@keyframes molino{from{transform:rotate(0deg)}to{transform:rotate(360deg)}} .molino-dun{width:18px!important;height:18px!important;min-width:18px!important;max-width:18px!important;border-radius:50%;animation:molino 3s linear infinite;transform-origin:50% 50%;display:inline-block;flex-shrink:0}</style>
 </head>
 <body>
 __CONTENIDO__
@@ -982,7 +982,7 @@ def inicio():
     <div class="app">
         <div class="top-bar">
             <div class="marca"><span class="punto"></span> DUN Wallet</div>
-            <a href="/portal" class="pill">Portal Oficial ↗</a> <a href="http://127.0.0.1:5001" target="_blank" class="pill" style="background:#78350f;color:#fbbf24;">Mempool ↗</a>
+            <a href="/portal" class="pill">Portal Oficial ↗</a> <a href="http://127.0.0.1:5001" target="dun_mempool" class="pill" style="background:#78350f;color:#fbbf24;">Mempool ↗</a>
         </div>
         <div class="hero">
             <div class="saldo" id="dun">{mi_dun} DUN</div>
@@ -1491,6 +1491,7 @@ def enviar():
 
 print("=== DUN FINAL MAESTRO LIMPIO EN PUERTO 5000 ===")
 if __name__ == "__main__":
+    import webbrowser
     serve(app, host="0.0.0.0", port=int(os.environ.get("PUERTO_DUN", 5000)), threads=16)
 
 
