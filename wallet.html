@@ -394,7 +394,7 @@ async function fetchMallaConsenso(ruta) {
 async function broadcastMalla(ruta, payloadObj) {
   const candidatos = obtenerPoolNodos().slice(0, 4);
   const envios = candidatos.map(async base => {
-    const r = await fetchConTimeout(base + ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payloadObj) }, 6000);
+    const r = await fetchConTimeout(base + ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payloadObj) }, 15000);
     const j = await r.json().catch(() => ({}));
     if (r.ok && j.ok) {
       registrarEstadoPar(base, true);
@@ -583,7 +583,7 @@ async function registrarAliasMovil() {
       est.innerText = "No se pudo registrar: " + (res.error || "Alias ocupado o sin nodos.");
     }
   } catch (e) {
-    est.innerText = "Error de red al registrar alias.";
+    est.innerText = "Aviso: " + (e && e.errors && e.errors[0] ? e.errors[0].message : (e && e.message ? e.message : "Error de red"));
   } finally {
     btn.disabled = false;
   }
