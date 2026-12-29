@@ -569,7 +569,11 @@ async function registrarAliasMovil() {
     const firmaPq = parFirm.pubHex + ":" + sigHex;
     const res = await broadcastMalla("/api/registrar_alias", { alias: al, direccion: dirMemoria, firma_pq: firmaPq });
     if (res && res.ok) {
-      est.innerText = "¡Usuario " + al + " registrado y verificado en la red!";
+      localStorage.setItem("dun_alias_" + dirMemoria, al);
+      const boxA = document.getElementById("alias-registrado-box"); const inpA = document.getElementById("alias-box-input");
+      if (boxA) { boxA.innerText = al + " (Cedula Inmutable)"; boxA.style.display = "block"; }
+      if (inpA) inpA.style.display = "none";
+      est.innerText = "¡Identidad " + al + " vinculada de por vida a tu billetera!";
       sincronizarMalla(false);
     } else {
       est.innerText = "No se pudo registrar: " + (res.error || "Alias ocupado o sin nodos.");
