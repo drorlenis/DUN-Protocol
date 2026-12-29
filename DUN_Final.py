@@ -443,6 +443,10 @@ def sincronizar_con_pares():
                                 conn.execute("INSERT INTO bloques VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                              (b["indice"], b["timestamp"], b["minero"], b["carril"], b["recompensa"],
                                               b["comisiones_dun"], b["dificultad"], b["hash_anterior"], b["nonce"], b["hash"]))
+                            h_rem={t.get("tx_hash") for t in txs_remotas if t.get("tx_hash")}
+                            for r in conn.execute("SELECT id,tx_hash,de FROM transacciones WHERE bloque_indice >= 0").fetchall():
+                                if r["tx_hash"] and r["tx_hash"] not in h_rem and r["de"] not in ("CAJA_COMISIONES_RED","STAKING_POOL"):
+                                    conn.execute("UPDATE transacciones SET bloque_indice=-1 WHERE id=?",(r["id"],))
                             conn.execute("DELETE FROM transacciones WHERE bloque_indice >= 0")
                             for t in txs_remotas:
                                 if t.get("tx_hash"):
@@ -554,7 +558,13 @@ def calcular_dificultad(conn, carril="PC"):
         return max(dif - 1, base)
     return min(max(dif, base), tope)
 
+_CS={"c":-1,"v":Decimal(0)}
 def suministro_total_dec(conn):
+    c=conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
+    if c==_CS["c"]: return _CS["v"]
+    _CS["c"]=c; _CS["v"]=sum((Decimal(f["recompensa"]) for f in conn.execute("SELECT recompensa FROM bloques").fetchall()), Decimal("0"))
+    return _CS["v"]
+def _old_sum(conn):
     return sum((Decimal(f["recompensa"]) for f in conn.execute("SELECT recompensa FROM bloques").fetchall()), Decimal("0"))
 
 def obtener_saldo_dec(conn, direccion):

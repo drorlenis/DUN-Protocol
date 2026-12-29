@@ -10,7 +10,9 @@ from waitress import serve
 app = Flask(__name__)
 DB_PATH = "cadena_dun.db"
 
+_CACHE={"t":0,"d":None}
 def consultar_db():
+    if _CACHE["d"] and time.time()-_CACHE["t"]<5: return _CACHE["d"]
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout=15000;")
@@ -52,7 +54,9 @@ def consultar_db():
                 pares = json.load(f)
         except Exception:
             pares = []
-    return bloques, pendientes, confirmadas, tot_circ, tot_fees_hist, carriles, stakers, tot_staking, aliases, pares
+    res=(bloques, pendientes, confirmadas, tot_circ, tot_fees_hist, carriles, stakers, tot_staking, aliases, pares)
+    _CACHE["t"]=time.time(); _CACHE["d"]=res
+    return res
 
 @app.route("/")
 def explorer_completo():
@@ -96,6 +100,7 @@ def explorer_completo():
     # Buscador universal
     res_busqueda = ""
     if q:
+        q=q[:64]
         conn = sqlite3.connect(DB_PATH, timeout=15)
         conn.row_factory = sqlite3.Row
         if q.isdigit():
@@ -103,7 +108,7 @@ def explorer_completo():
             if b_enc:
                 res_busqueda = f"<div class='search-res'><b>Bloque #{b_enc['indice']}</b> ({html.escape(str(b_enc['carril']))}) • Recompensa: <b>{html.escape(str(b_enc['recompensa']))} DUN</b> • Minero: <code>{html.escape(str(b_enc['minero']))}</code> • Hash: <code>{html.escape(str(b_enc['hash']))}</code></div>"
         else:
-            tx_enc = conn.execute("SELECT * FROM transacciones WHERE tx_hash LIKE ? OR de LIKE ? OR para LIKE ? LIMIT 1", (f"%{q}%", f"%{q}%", f"%{q}%")).fetchone()
+            tx_enc = conn.execute("SELECT * FROM transacciones WHERE tx_hash LIKE ? OR de LIKE ? OR para LIKE ? LIMIT 1", (f"{q}%", f"{q}%", f"{q}%")).fetchone()
             if tx_enc:
                 res_busqueda = f"<div class='search-res'><b>TX {html.escape(str(tx_enc['tx_hash']))}</b> • De: <code>{html.escape(str(tx_enc['de']))}</code> → Para: <code>{html.escape(str(tx_enc['para']))}</code> • Monto: <b>{html.escape(str(tx_enc['dun']))} DUN</b> • Bloque: <b>{tx_enc['bloque_indice']}</b></div>"
         conn.close()
@@ -247,7 +252,7 @@ def explorer_completo():
             <input name="q" placeholder="Bloque o hash TX..." value="{html.escape(q)}">
             <button type="submit">Buscar</button>
         </form>
-        <a href="http://127.0.0.1:5000" style="color:#38bdf8;text-decoration:none;font-size:13px;font-weight:700;">← Wallet</a>
+        <a href="https://dinerouniversal.org" style="color:#38bdf8;text-decoration:none;font-size:13px;font-weight:700;">← Wallet</a>
     </div>
     <div class="container">
         {res_busqueda}
@@ -271,4 +276,4 @@ def explorer_completo():
 
 if __name__ == "__main__":
     print("=== EXPLORADOR COMPLETO DUN ACTIVO EN http://127.0.0.1:5001 ===")
-    serve(app, host=os.environ.get("HOST_MEMPOOL", "0.0.0.0"), port=5001, threads=4)  # nosec B104
+    serve(app, host=os.environ.get("HOST_MEMPOOL", "0.0.0.0"), port=5001, threads=16)  # nosec B104
