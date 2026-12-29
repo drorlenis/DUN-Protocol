@@ -283,6 +283,9 @@ def verificar_bloque_sobre_anterior(ant, a, ahora_limite=None):
     except Exception:
         return None
 
+def derivar_direccion_desde_pub(pub_bytes):
+    return "DUN1_" + hashlib.sha256(pub_bytes).hexdigest()[:32]
+
 def verificar_firma_tx_remota(t):
     de_dir = str(t.get("de", ""))
     tx_hash = str(t.get("tx_hash", ""))
