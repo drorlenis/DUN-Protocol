@@ -208,6 +208,10 @@ def inicializar_db():
             indice_entrada TEXT DEFAULT '0',
             recompensas_pendientes TEXT DEFAULT '0'
         )""")
+        try:
+            c.execute("ALTER TABLE alias_directorio ADD COLUMN boveda_cifrada TEXT DEFAULT ''")
+        except Exception:
+            pass
         c.execute("INSERT OR IGNORE INTO estado_staking_global VALUES (1, '0', '0', '0')")
         if c.execute("SELECT COUNT(*) FROM bloques").fetchone()[0] == 0:
             c.execute("INSERT INTO bloques VALUES (0, ?, 'GENESIS_DUN', 'GENESIS', '50', '0', 3, ?, '0', ?)",
@@ -818,12 +822,39 @@ def api_staking_movil():
         finally:
             conn.close()
 
+INTENTOS_REC_ALIAS = {}
+@app.route("/api/recuperar_alias")
+def api_recuperar_alias():
+    al_q = str(request.args.get("alias", "")).strip().lower()
+    if al_q and not al_q.startswith("@"): al_q = "@" + al_q
+    ahora_r = time.time()
+    hist_a = [t for t in INTENTOS_REC_ALIAS.get(al_q, []) if ahora_r - t < 600]
+    if len(hist_a) >= 5:
+        return {"error": "Alias protegido temporalmente (max 5 consultas / 10 min)"}, 429
+    hist_a.append(ahora_r)
+    INTENTOS_REC_ALIAS[al_q] = hist_a
+    time.sleep(0.35)
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=15):
+        return {"error": "Demasiados intentos, espera 1 minuto"}, 429
+    al = str(request.args.get("alias", "")).strip().lower()
+    if al and not al.startswith("@"):
+        al = "@" + al
+    conn = conectar_db()
+    try:
+        fila = conn.execute("SELECT alias, direccion, boveda_cifrada FROM alias_directorio WHERE alias = ?", (al,)).fetchone()
+        if not fila:
+            return {"error": "Alias no encontrado en la red"}, 404
+        return {"ok": True, "alias": fila["alias"], "direccion": fila["direccion"], "boveda_cifrada": fila["boveda_cifrada"] or ""}
+    finally:
+        conn.close()
+
 @app.route("/api/registrar_alias", methods=["POST"])
 def api_registrar_alias():
     if not permitir_peticion_api(request.remote_addr, limite_por_min=60):
         return {"error": "Rate limit"}, 429
     datos = request.get_json(silent=True) or {}
     al = str(datos.get("alias", "")).strip().lower()
+    bov_cif = str(datos.get("boveda_cifrada", "")).strip()[:4096]
     direccion = str(datos.get("direccion", "")).strip()
     firma_pq = str(datos.get("firma_pq", ""))
     if not al.startswith("@"):
@@ -859,9 +890,12 @@ def api_registrar_alias():
             ex_al = conn.execute("SELECT alias, direccion FROM alias_directorio WHERE alias = ? OR direccion = ?", (al, direccion)).fetchone()
             if ex_al:
                 if ex_al["alias"] == al and ex_al["direccion"] == direccion:
-                    return {"ok": True, "alias": al, "msg": "Identidad ya vinculada"}
+                    if bov_cif:
+                        conn.execute("UPDATE alias_directorio SET boveda_cifrada = ? WHERE alias = ? AND direccion = ?", (bov_cif, al, direccion))
+                        conn.commit()
+                    return {"ok": True, "alias": al, "msg": "Identidad y respaldo cifrado vinculados"}
                 return {"error": "Alias ocupado o esta wallet ya tiene una identidad unica permanente"}, 409
-            conn.execute("INSERT INTO alias_directorio (alias, direccion) VALUES (?, ?)", (al, direccion))
+            conn.execute("INSERT INTO alias_directorio (alias, direccion, boveda_cifrada) VALUES (?, ?, ?)", (al, direccion, bov_cif))
             conn.commit()
         finally:
             conn.close()
