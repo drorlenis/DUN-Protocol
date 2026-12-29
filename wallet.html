@@ -338,7 +338,8 @@ function dibujarQrTradicional(canvas, texto) {
   }
 }
 
-async function verificarIntegridadCadenaLigera(bloques) {
+async function verificarIntegridadCadenaLigera(bloques) { if (!Array.isArray(bloques) || !bloques.length || bloques[0].hash !== GENESIS_OFICIAL) return false; for (let i = 1; i < bloques.length; i++) { if (bloques[i].hash_anterior !== bloques[i - 1].hash) return false; } return true; }
+async function _oldVerif(bloques) {
   if (!Array.isArray(bloques) || bloques.length === 0) return false;
   if (bloques[0].indice === 0 && bloques[0].hash !== GENESIS_OFICIAL) return false;
   const ult = bloques[bloques.length - 1];
@@ -366,7 +367,7 @@ async function fetchMallaConsenso(ruta) {
   const candidatos = obtenerPoolNodos().slice(0, 4);
   const resultados = await Promise.allSettled(candidatos.map(async base => {
     const sep = ruta.includes("?") ? "&" : "?";
-    const r = await fetchConTimeout(base + ruta + sep + "t=" + Date.now(), { cache: "no-store" }, 5500);
+    const r = await fetchConTimeout(base + ruta + sep + "t=" + Date.now(), { cache: "no-store" }, 12000);
     if (!r.ok) throw new Error("HTTP " + r.status);
     const data = await r.json();
     if (ruta.includes("cadena_completa")) {
@@ -759,7 +760,6 @@ if (localStorage.getItem("dun_boveda_aes")) {
   document.getElementById("pin-titulo").innerText = "Desbloquear Bóveda Móvil";
   document.getElementById("pin-desc").innerText = "Ingresa tu PIN para descifrar tu billetera.";
 }
-setInterval(() => sincronizarMalla(false), 15000);
-</script>
+setInterval(() => sincronizarMalla(false), 15000);</script>
 </body>
 </html>
