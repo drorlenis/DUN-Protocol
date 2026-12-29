@@ -743,6 +743,72 @@ def api_nuevo_bloque():
     registrar_y_limpiar_nodos(request.remote_addr)
     return {"ok": True}
 
+@app.route("/api/staking_movil", methods=["POST"])
+def api_staking_movil():
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=120):
+        return {"error": "Rate limit"}, 429
+    datos = request.get_json(silent=True) or {}
+    accion = str(datos.get("accion", "")).strip()
+    direccion = str(datos.get("direccion", "")).strip()
+    monto_str = str(datos.get("monto", "0")).strip()
+    tx_nonce = str(datos.get("tx_nonce", "")).strip()
+    firma_pq = str(datos.get("firma_pq", "")).strip()
+    if accion not in ("bloquear", "retirar") or not es_direccion_valida(direccion) or len(tx_nonce) != 32 or ":" not in firma_pq:
+        return {"error": "Parametros de staking invalidos"}, 400
+    pub_hex, sig_hex = firma_pq.split(":", 1)
+    msg = f"STAKING:{accion}:{direccion}:{monto_str}:{tx_nonce}".encode()
+    try:
+        pub_b = bytes.fromhex(pub_hex)
+        sig_b = bytes.fromhex(sig_hex)
+        if derivar_direccion_desde_pub(pub_b) != direccion:
+            return {"error": "Llave publica no corresponde"}, 403
+        if len(sig_b) >= 2000:
+            if not verify(pub_b, msg, sig_b):
+                return {"error": "Firma ML-DSA-65 invalida"}, 400
+        elif len(pub_hex) == 130 and pub_hex.startswith("04") and len(sig_hex) == 128:
+            pk = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), pub_b)
+            pk.verify(encode_dss_signature(int(sig_hex[:64], 16), int(sig_hex[64:], 16)), msg, ec.ECDSA(hashes.SHA256()))
+        else:
+            return {"error": "Firma no soportada"}, 400
+    except Exception:
+        return {"error": "Firma invalida"}, 400
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            if conn.execute("SELECT 1 FROM transacciones WHERE tx_hash = ?", (f"STK_{tx_nonce}",)).fetchone():
+                return {"error": "Nonce ya usado"}, 409
+            g = conn.execute("SELECT indice_recompensa_acumulada, total_staked FROM estado_staking_global WHERE id = 1").fetchone()
+            if accion == "bloquear":
+                monto = validar_decimal_seguro(monto_str)
+                if not monto or monto < MINIMO_STAKING_DUN:
+                    return {"error": f"Minimo {fmt_dun(MINIMO_STAKING_DUN)} DUN"}, 400
+                if monto > obtener_saldo_dec(conn, direccion):
+                    return {"error": "Saldo disponible insuficiente"}, 400
+                if conn.execute("SELECT 1 FROM staking_usuarios WHERE direccion = ?", (direccion,)).fetchone():
+                    bloq_act, _ = sincronizar_premio_usuario_o1(conn, direccion)
+                    conn.execute("UPDATE staking_usuarios SET monto_bloqueado = ? WHERE direccion = ?", (str(bloq_act + monto), direccion))
+                else:
+                    conn.execute("INSERT INTO staking_usuarios VALUES (?, ?, ?, '0')", (direccion, str(monto), g["indice_recompensa_acumulada"]))
+                conn.execute("UPDATE estado_staking_global SET total_staked = ? WHERE id = 1", (str(Decimal(g["total_staked"]) + monto),))
+                conn.commit()
+                return {"ok": True, "msg": f"{fmt_dun(monto)} DUN bloqueados en Staking O(1)"}
+            else:
+                if not conn.execute("SELECT 1 FROM staking_usuarios WHERE direccion = ?", (direccion,)).fetchone():
+                    return {"error": "No tienes fondos en Staking"}, 400
+                bloq_act, prem_act = sincronizar_premio_usuario_o1(conn, direccion)
+                total_ret = bloq_act + prem_act
+                if total_ret <= 0:
+                    return {"error": "Nada para retirar"}, 400
+                conn.execute("DELETE FROM staking_usuarios WHERE direccion = ?", (direccion,))
+                nuevo_tot = max(Decimal("0"), Decimal(g["total_staked"]) - bloq_act)
+                conn.execute("UPDATE estado_staking_global SET total_staked = ? WHERE id = 1", (str(nuevo_tot),))
+                if prem_act > 0:
+                    conn.execute("INSERT INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (1, 'STAKING_POOL', ?, ?, '0', 'O1_REWARD', ?)", (direccion, str(prem_act), f"STK_{tx_nonce}"))
+                conn.commit()
+                return {"ok": True, "msg": f"Retirados {fmt_dun(total_ret)} DUN (capital + recompensas)"}
+        finally:
+            conn.close()
+
 @app.route("/api/registrar_alias", methods=["POST"])
 def api_registrar_alias():
     if not permitir_peticion_api(request.remote_addr, limite_por_min=60):
