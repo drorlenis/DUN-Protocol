@@ -806,7 +806,7 @@ def api_cadena_completa():
         mempool = [dict(r) for r in conn.execute("SELECT * FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC LIMIT 500").fetchall()]
     finally:
         conn.close()
-    return {"bloques": bloques, "transacciones": txs, "mempool": mempool, "alias": alias, "pares": cargar_pares()}
+    return {"bloques": bloques, "transacciones": txs, "mempool": mempool, "alias": alias, "staking": staking, "staking_global": stk_g, "pares": cargar_pares()}
 
 @app.route("/")
 def inicio():
