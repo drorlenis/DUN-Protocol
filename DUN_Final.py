@@ -74,10 +74,10 @@ def aplicar_cabeceras_seguridad(response):
     if request.path.startswith("/api/"):
         response.headers["Access-Control-Allow-Origin"] = origen if origen else "*"
         response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Nodo-Origen"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Nodo-Origen, Cache-Control, Pragma"
     elif origen in ["https://dinerouniversal.org", "https://dinerouniversal.org", "http://dinerouniversal.org", "https://dinerouniversal.org", "https://dinerouniversal.org", "http://dinerouniversal.org", "http://127.0.0.1:5000", "http://127.0.0.1:5001"] or origen.startswith("http://192.168.") or origen.startswith("http://10."):
         response.headers["Access-Control-Allow-Origin"] = origen
-        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Nodo-Origen"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Nodo-Origen, Cache-Control, Pragma"
         response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
     return response
 
