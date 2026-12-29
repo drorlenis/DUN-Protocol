@@ -367,7 +367,7 @@ async function fetchMallaConsenso(ruta) {
   const candidatos = obtenerPoolNodos().slice(0, 4);
   const resultados = await Promise.allSettled(candidatos.map(async base => {
     const sep = ruta.includes("?") ? "&" : "?";
-    const r = await fetchConTimeout(base + ruta + sep + "t=" + Date.now(), { cache: "no-store" }, 15000);
+    const r = await fetchConTimeout(base + ruta + sep + "t=" + Date.now(), {}, 15000);
     if (!r.ok) throw new Error("HTTP " + r.status);
     const data = await r.json();
     if (ruta.includes("cadena_completa")) {
