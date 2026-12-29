@@ -676,7 +676,7 @@ async function sincronizarMalla(manual) {
       cargarExtrasMovil(data); actualizarUI(data.bloques, [...(data.transacciones || []), ...(data.mempool || [])], "Malla P2P (" + obtenerPoolNodos().length + ") ●");
       return;
     }
-  } catch (e) {}
+  } catch (e) { const elN=document.getElementById("nodo-activo-txt"); if (elN) elN.innerText = "Error red: " + (e && e.message ? e.message : "Fallo DNS/Red"); }
   actualizarUI(JSON.parse(localStorage.getItem("dun_cadena_cache") || "[]"), [], "Sin Red");
   if (manual) alert("No se pudo conectar con nodo.dinerouniversal.org.");
 }
