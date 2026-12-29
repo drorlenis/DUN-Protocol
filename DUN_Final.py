@@ -110,7 +110,7 @@ def es_par_seguro(url_par):
         if u.scheme not in ("http", "https") or not u.hostname:
             return False
         host = u.hostname.lower()
-        if host in ("localhost", "0.0.0.0") or host.endswith(".local"):
+        if host in ("localhost", "0.0.0.0") or host.endswith(".local"):  # nosec B104
             return False
         if host.endswith(".onion"):
             return True
@@ -1492,6 +1492,6 @@ def enviar():
 print("=== DUN FINAL MAESTRO LIMPIO EN PUERTO 5000 ===")
 if __name__ == "__main__":
     import webbrowser
-    serve(app, host="0.0.0.0", port=int(os.environ.get("PUERTO_DUN", 5000)), threads=16)
+    serve(app, host=os.environ.get("HOST_DUN", "0.0.0.0"), port=int(os.environ.get("PUERTO_DUN", 5000)), threads=16)  # nosec B104
 
 

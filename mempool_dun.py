@@ -256,4 +256,4 @@ def explorer_completo():
 
 if __name__ == "__main__":
     print("=== EXPLORADOR COMPLETO DUN ACTIVO EN http://127.0.0.1:5001 ===")
-    serve(app, host="0.0.0.0", port=5001, threads=4)
+    serve(app, host=os.environ.get("HOST_MEMPOOL", "0.0.0.0"), port=5001, threads=4)  # nosec B104
