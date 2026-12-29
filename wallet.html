@@ -229,7 +229,7 @@ async function seleccionarNodoMasCercano() {
   const pruebas = candidatos.map(async base => {
     const t0 = performance.now();
     const ctrl = new AbortController();
-    const idT = setTimeout(() => ctrl.abort(), 3500);
+    const idT = setTimeout(() => ctrl.abort(), 15000);
     try {
       const r = await fetch(base + "/api/estado_red", { signal: ctrl.signal });
       clearTimeout(idT);
@@ -367,7 +367,7 @@ async function fetchMallaConsenso(ruta) {
   const candidatos = obtenerPoolNodos().slice(0, 4);
   const resultados = await Promise.allSettled(candidatos.map(async base => {
     const sep = ruta.includes("?") ? "&" : "?";
-    const r = await fetchConTimeout(base + ruta + sep + "t=" + Date.now(), { cache: "no-store" }, 12000);
+    const r = await fetchConTimeout(base + ruta + sep + "t=" + Date.now(), { cache: "no-store" }, 15000);
     if (!r.ok) throw new Error("HTTP " + r.status);
     const data = await r.json();
     if (ruta.includes("cadena_completa")) {
@@ -661,6 +661,7 @@ async function sincronizarMalla(manual) {
   if (!semillaMemoria) return;
   try {
     await seleccionarNodoMasCercano();
+    try { const reFast = await fetchMallaConsenso("/api/estado_red"); if (reFast && reFast.data && reFast.data.altura) { document.getElementById("altura-txt").innerText = "#" + reFast.data.altura; document.getElementById("net-status").innerText = "Malla P2P"; } } catch (e0) {}
     const res = await fetchMallaConsenso("/api/cadena_completa");
     const data = res.data;
     if (data && data.pares) absorberParesRemotos(data.pares);
