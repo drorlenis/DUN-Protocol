@@ -52,6 +52,7 @@
       <p id="pin-desc" style="font-size:13px;color:#94a3b8;">Ingresa un PIN de 4 a 6 dígitos para proteger tu billetera en este teléfono.</p>
       <input id="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="PIN (4-6 dígitos)" style="text-align:center;font-size:22px;letter-spacing:6px;margin-bottom:14px;">
       <button class="btn-main" onclick="procesarPin()">Desbloquear Bóveda</button>
+      <button class="mini-btn" style="background:#1e293b;margin-top:10px;width:100%;padding:10px" onclick="resetearBovedaPin()">Restaurar / Nueva Boveda</button>
       <p id="pin-aviso" style="font-size:12px;color:#f87171;margin-top:10px;"></p>
     </div>
   </div>
@@ -403,6 +404,7 @@ async function broadcastMalla(ruta, payloadObj) {
   return Promise.any(envios);
 }
 
+function resetearBovedaPin(){if(confirm("Esto borrara la boveda cifrada local de este telefono para crear una nueva o importar tu llave privada. Continuar?")){localStorage.removeItem("dun_boveda_aes");localStorage.removeItem("dun_fallos_pin");localStorage.removeItem("dun_bloq_hasta");location.reload();}}
 async function procesarPin() {
   const bloqHasta = parseInt(localStorage.getItem("dun_bloq_hasta") || "0");
   if (Date.now() < bloqHasta) {
@@ -574,11 +576,7 @@ async function registrarAliasMovil() {
     const firmaPq = parFirm.pubHex + ":" + sigHex;
     const res = await broadcastMalla("/api/registrar_alias", { alias: al, direccion: dirMemoria, firma_pq: firmaPq });
     if (res && res.ok) {
-      localStorage.setItem("dun_alias_" + dirMemoria, al);
-      const wp = document.getElementById("wallet-alias-pill"); if (wp) wp.innerText = foundA.alias + " (Cedula Verificada)"; const boxA = document.getElementById("alias-registrado-box"); const inpA = document.getElementById("alias-box-input");
-      const wp = document.getElementById("wallet-alias-pill"); if (wp) wp.innerText = al + " (Cedula Verificada)"; if (boxA) { boxA.innerText = al + " (Cedula Inmutable)"; boxA.style.display = "block"; }
-      if (inpA) inpA.style.display = "none";
-      est.innerText = "¡Identidad " + al + " vinculada de por vida a tu billetera!";
+      est.innerText = "¡Usuario " + al + " registrado y verificado en la red!";
       sincronizarMalla(false);
     } else {
       est.innerText = "No se pudo registrar: " + (res.error || "Alias ocupado o sin nodos.");
@@ -657,6 +655,7 @@ function irTab(n) {
   if (tab) tab.classList.add("act");
 }
 
+window._tasaDunUsd=0;window._miStakingDun=0;function calcUsdMovil(v){const u=parseFloat(v||"0");const inp=document.getElementById("tx-monto");if(inp&&window._tasaDunUsd>0&&u>0)inp.value=(u/window._tasaDunUsd).toFixed(4);}function setPctStaking(p){const el=document.getElementById("stk-monto-in");if(el)el.value=(Math.floor((saldoNum*p)*10000)/10000).toFixed(4);}async function ejecutarStakingMovil(accion){if(!semillaMemoria||!dirMemoria){alert("Desbloquea tu boveda primero.");return;}const est=document.getElementById("stk-movil-est");const mVal=accion==="bloquear"?parseFloat(document.getElementById("stk-monto-in").value||"0"):0;if(accion==="bloquear"&&(!isFinite(mVal)||mVal<=0)){alert("Ingresa un monto valido.");return;}const montoStr=accion==="bloquear"?mVal.toFixed(8):"0";const arr=new Uint8Array(16);crypto.getRandomValues(arr);const nonce=Array.from(arr).map(b=>b.toString(16).padStart(2,"0")).join("");est.innerText="Firmando operacion de Staking...";try{const par=await obtenerParAsimetrico(semillaMemoria);const msg="STAKING:"+accion+":"+dirMemoria+":"+montoStr+":"+nonce;const sig=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},par.privKey,new TextEncoder().encode(msg));const sigHex=Array.from(new Uint8Array(sig)).map(b=>b.toString(16).padStart(2,"0")).join("");const res=await broadcastMalla("/api/staking_movil",{accion:accion,direccion:dirMemoria,monto:montoStr,tx_nonce:nonce,firma_pq:par.pubHex+":"+sigHex});if(res&&res.ok){est.innerText=res.msg||"Staking actualizado";sincronizarMalla(false);}else{est.innerText="Aviso: "+(res.error||"No se pudo procesar");}}catch(e){est.innerText="Error de red en Staking.";}}async function cargarExtrasMovil(data){try{const r=await fetchMallaConsenso("/api/precio_dun");if(r&&r.data&&r.data.precio_usd){window._tasaDunUsd=parseFloat(r.data.precio_usd)||0;const el=document.getElementById("m-tasa-usd");if(el)el.innerText=window._tasaDunUsd.toFixed(2);}}catch(e){}if(data&&Array.isArray(data.alias)&&dirMemoria){const fa=data.alias.find(x=>x.direccion===dirMemoria);if(fa&&fa.alias){localStorage.setItem("dun_alias_"+dirMemoria,fa.alias);const wp=document.getElementById("wallet-alias-pill");if(wp)wp.innerText=fa.alias+" (Cedula Verificada)";const bx=document.getElementById("alias-registrado-box");const ix=document.getElementById("alias-box-input");if(bx){bx.innerText=fa.alias+" (Cedula Inmutable)";bx.style.display="block";}if(ix)ix.style.display="none";}}if(data&&Array.isArray(data.staking)&&dirMemoria){const ms=data.staking.find(x=>x.direccion===dirMemoria);window._miStakingDun=ms?(parseFloat(ms.monto_bloqueado||0)+parseFloat(ms.recompensas_pendientes||0)):0;const eu=document.getElementById("stk-user-txt");if(eu)eu.innerText=window._miStakingDun.toFixed(4);const pm=document.getElementById("stk-panel-mi");if(pm)pm.innerText=window._miStakingDun.toFixed(4)+" DUN";}if(data&&data.staking_global){const eg=document.getElementById("stk-glob-txt");if(eg)eg.innerText=parseFloat(data.staking_global.total_staked||0).toFixed(2);const pg=document.getElementById("stk-panel-glob");if(pg)pg.innerText=parseFloat(data.staking_global.total_staked||0).toFixed(2)+" DUN";}}
 async function sincronizarMalla(manual) {
   if (!semillaMemoria) return;
   try {
@@ -671,10 +670,8 @@ async function sincronizarMalla(manual) {
         localStorage.setItem("dun_pares_seguros", JSON.stringify(Array.from(new Set([...actuales, ...nuevos])).slice(0, 16)));
       }
       localStorage.setItem("dun_cadena_cache", JSON.stringify(data.bloques.slice(-30)));
-      if (data && Array.isArray(data.alias) && dirMemoria) { const foundA = data.alias.find(x => x.direccion === dirMemoria); if (foundA && foundA.alias) { localStorage.setItem("dun_alias_" + dirMemoria, foundA.alias); const wp = document.getElementById("wallet-alias-pill"); if (wp) wp.innerText = foundA.alias + " (Cedula Verificada)"; const boxA = document.getElementById("alias-registrado-box"); const inpA = document.getElementById("alias-box-input"); if (boxA) { boxA.innerText = foundA.alias; boxA.style.display = "block"; } if (inpA) inpA.style.display = "none"; } }
-      if (data && Array.isArray(data.staking) && dirMemoria) { const miS = data.staking.find(x => x.direccion === dirMemoria); window._miStakingDun = miS ? (parseFloat(miS.monto_bloqueado || 0) + parseFloat(miS.recompensas_pendientes || 0)) : 0; const elU = document.getElementById("stk-user-txt"); if (elU) elU.innerText = window._miStakingDun.toFixed(4); const pm=document.getElementById("stk-panel-mi"); if(pm) pm.innerText = window._miStakingDun.toFixed(4) + " DUN"; }
-      if (data && data.staking_global) { const elG = document.getElementById("stk-glob-txt"); if (elG) elG.innerText = parseFloat(data.staking_global.total_staked || 0).toFixed(2); const pg=document.getElementById("stk-panel-glob"); if(pg) pg.innerText = parseFloat(data.staking_global.total_staked || 0).toFixed(2) + " DUN"; }
-      cargarPrecioDun(); cargarPrecioDun(); actualizarUI(data.bloques, [...(data.transacciones || []), ...(data.mempool || [])], "Malla P2P (" + obtenerPoolNodos().length + ") ●");
+      if (data && Array.isArray(data.alias) && dirMemoria) { const foundA = data.alias.find(x => x.direccion === dirMemoria); if (foundA && foundA.alias) { localStorage.setItem("dun_alias_" + dirMemoria, foundA.alias); const boxA = document.getElementById("alias-registrado-box"); const inpA = document.getElementById("alias-box-input"); if (boxA) { boxA.innerText = foundA.alias; boxA.style.display = "block"; } if (inpA) inpA.style.display = "none"; } }
+      cargarExtrasMovil(data); actualizarUI(data.bloques, [...(data.transacciones || []), ...(data.mempool || [])], "Malla P2P (" + obtenerPoolNodos().length + ") ●");
       return;
     }
   } catch (e) {}
