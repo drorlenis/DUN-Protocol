@@ -60,6 +60,7 @@
     <div class="bal-card">
       <div style="font-size:12px;color:#93c5fd;font-weight:700;">SALDO DISPONIBLE</div>
       <div class="bal-num"><span id="saldo-txt">0.0000</span> <span style="font-size:18px;color:#93c5fd;">DUN</span></div>
+      <div style="font-size:12px;color:#fde68a;font-weight:700;margin-top:4px">Staking O(1): <span id="stk-user-txt">0.0000</span> DUN • Red: <span id="stk-glob-txt">0.00</span> DUN</div>
       <div class="addr-pill" id="dir-txt" onclick="copiarDir()">---</div>
       <div class="actions">
         <button class="act-btn" onclick="irTab('enviar')">↑ Enviar</button>
@@ -667,6 +668,8 @@ async function sincronizarMalla(manual) {
       }
       localStorage.setItem("dun_cadena_cache", JSON.stringify(data.bloques.slice(-30)));
       if (data && Array.isArray(data.alias) && dirMemoria) { const foundA = data.alias.find(x => x.direccion === dirMemoria); if (foundA && foundA.alias) { localStorage.setItem("dun_alias_" + dirMemoria, foundA.alias); const boxA = document.getElementById("alias-registrado-box"); const inpA = document.getElementById("alias-box-input"); if (boxA) { boxA.innerText = foundA.alias; boxA.style.display = "block"; } if (inpA) inpA.style.display = "none"; } }
+      if (data && Array.isArray(data.staking) && dirMemoria) { const miS = data.staking.find(x => x.direccion === dirMemoria); window._miStakingDun = miS ? (parseFloat(miS.monto_bloqueado || 0) + parseFloat(miS.recompensas_pendientes || 0)) : 0; const elU = document.getElementById("stk-user-txt"); if (elU) elU.innerText = window._miStakingDun.toFixed(4); }
+      if (data && data.staking_global) { const elG = document.getElementById("stk-glob-txt"); if (elG) elG.innerText = parseFloat(data.staking_global.total_bloqueado || 0).toFixed(2); }
       actualizarUI(data.bloques, [...(data.transacciones || []), ...(data.mempool || [])], "Malla P2P (" + obtenerPoolNodos().length + ") ●");
       return;
     }
@@ -695,7 +698,7 @@ function actualizarUI(bloques, txs, estadoTxt) {
     const guardado = parseFloat(localStorage.getItem("dun_saldo_" + dirMemoria) || "0");
     if (guardado > saldo) saldo = guardado;
   }
-  saldoNum = Math.max(0, saldo);
+  saldoNum = Math.max(0, saldo - (window._miStakingDun || 0));
   document.getElementById("saldo-txt").innerText = saldoNum.toFixed(4);
   document.getElementById("disp-enviar").innerText = saldoNum.toFixed(4);
 }
