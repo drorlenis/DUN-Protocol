@@ -781,8 +781,11 @@ def api_registrar_alias():
     with cerrojo_red:
         conn = conectar_db()
         try:
-            if conn.execute("SELECT 1 FROM alias_directorio WHERE alias = ? OR direccion = ?", (al, direccion)).fetchone():
-                return {"ok": True, "msg": "Alias o direccion ya registrados"}
+            ex_al = conn.execute("SELECT alias, direccion FROM alias_directorio WHERE alias = ? OR direccion = ?", (al, direccion)).fetchone()
+            if ex_al:
+                if ex_al["alias"] == al and ex_al["direccion"] == direccion:
+                    return {"ok": True, "alias": al, "msg": "Identidad ya vinculada"}
+                return {"error": "Alias ocupado o esta wallet ya tiene una identidad unica permanente"}, 409
             conn.execute("INSERT INTO alias_directorio (alias, direccion) VALUES (?, ?)", (al, direccion))
             conn.commit()
         finally:
