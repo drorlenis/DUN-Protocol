@@ -621,6 +621,11 @@ def api_minar_movil():
         finally:
             conn.close()
 
+@app.route("/api/precio_dun")
+def api_precio_dun():
+    px = os.environ.get("PRECIO_DUN_USD", "0.00")
+    return {"ok": True, "precio_usd": px, "moneda": "DolarDUN"}
+
 @app.route("/api/estado_red")
 def api_estado_red():
     registrar_y_limpiar_nodos(request.remote_addr)
@@ -1145,7 +1150,8 @@ def inicio():
         }}
         setTimeout(cicloMinado, 2000);
         setInterval(cicloMinado, 6000);
-    </script>"""
+    function calcUsdPc(v){{const t=parseFloat(document.getElementById("pc-tasa-usd").innerText||"0");const inp=document.getElementById("pc-dun-in");if(inp&&t>0&&parseFloat(v)>0)inp.value=(parseFloat(v)/t).toFixed(4);}}fetch("/api/precio_dun").then(r=>r.json()).then(d=>{{const el=document.getElementById("pc-tasa-usd");if(el&&d.precio_usd)el.innerText=d.precio_usd;}}).catch(()=>{{}});
+</script>"""
     return HTML_BASE.replace("__CONTENIDO__", cuerpo)
 
 @app.route("/respaldar_boveda")
