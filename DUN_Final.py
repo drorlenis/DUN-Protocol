@@ -159,6 +159,8 @@ def guardar_par(url_par):
     if not es_par_seguro(url_limpia):
         return
     pares = set(cargar_pares())
+    if len(pares) >= 200:
+        return
     hosts_existentes = {urlparse(u).hostname for u in pares}
     host_nuevo = urlparse(url_limpia).hostname
     if url_limpia not in pares and host_nuevo not in hosts_existentes and len(pares) < 64:
