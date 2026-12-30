@@ -755,6 +755,11 @@ def api_minar_movil():
         finally:
             conn.close()
 
+@app.route("/mempool")
+def pagina_mempool_publica():
+    import mempool_dun
+    return mempool_dun.index()
+
 @app.route("/api/precio_dun")
 def api_precio_dun():
     px = os.environ.get("PRECIO_DUN_USD", "0.00")
@@ -1791,6 +1796,7 @@ def enviar():
     with cerrojo_red:
         conn = conectar_db()
         try:
+            if dest_raw and not dest_raw.startswith("DUN1_") and not dest_raw.startswith("@"): dest_raw = "@" + dest_raw
             if dest_raw.startswith("@"):
                 r = conn.execute("SELECT direccion FROM alias_directorio WHERE alias = ?", (dest_raw,)).fetchone()
                 dest = r["direccion"] if r else ""
