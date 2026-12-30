@@ -733,6 +733,33 @@ def api_precio_dun():
     px = os.environ.get("PRECIO_DUN_USD", "0.00")
     return {"ok": True, "precio_usd": px, "moneda": "DolarDUN"}
 
+
+@app.route("/restaurar_alias", methods=["POST"])
+def restaurar_alias_web():
+    if not es_localhost(): return "Acceso denegado", 403
+    if request.form.get("csrf_token") != TOKEN_CSRF: return "Error CSRF", 400
+    al = str(request.form.get("alias", "")).strip().lower()
+    pw = str(request.form.get("password", "")).strip()
+    if al and not al.startswith("@"): al = "@" + al
+    from cryptography.haztmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    try:
+        req = urllib.request.Request("https://dun-protocol.onrender.com/api/recuperar_alias?alias=" + urllib.parse.quote(al), headers={"User-Agent": "Mozilla/5.0", "Origin": "https://dinerouniversal.org"})
+        d = json.loads(urllib.request.urlopen(req, timeout=12).read().decode())
+        if not d.get("ok") or not d.get("boveda_cifrada"):
+            return f"<h3>Error: {d.get('error', 'Alias sin respaldo cifrado en red')}</h3><a href='/'>Volver</a>", 400
+        obj = json.loads(d["boveda_cifrada"])
+        kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=bytes(obj["salt"]), iterations=120000)
+        key = kdf.derive(pw.encode("utf-8"))
+        dec = AESGCM(key).decrypt(bytes(obj["iv"]), bytes(obj["ct"]), None).decode("utf-8")
+        pay = json.loads(dec) if dec.startswith("{") else {"seed": dec}
+        with open(ARCHIVO_BOVEDA, "w") as f:
+            json.dump({"direccion_publica": d["direccion"], "alias": al, "semilla_hex": pay.get("seed", ""), "jwkPriv": pay.get("jwkPriv", ""), "jwkPub": pay.get("jwkPub", "")}, f)
+        return redirect("/")
+    except Exception as e:
+        return f"<h3>Contrasena incorrecta o error de red: {e}</h3><a href='/'>Volver</a>", 400
+
 @app.route("/api/estado_red")
 def api_estado_red():
     registrar_y_limpiar_nodos(request.remote_addr)

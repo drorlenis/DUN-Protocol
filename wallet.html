@@ -508,7 +508,7 @@ async function procesarPin() {
     document.getElementById("pin-aviso").innerText = "";
     document.getElementById("pin-input").value = "";
     document.getElementById("nav-bar").style.display = "flex";
-    document.getElementById("dir-txt").innerText = dirMemoria;
+    document.getElementById("dir-txt").innerText = dirMemoria;var ag=localStorage.getItem("dun_alias_"+dirMemoria);if(ag)document.getElementById("wallet-alias-pill").innerText=ag;
     document.getElementById("dir-full").innerText = dirMemoria;
     dibujarQrTradicional(document.getElementById("sello-canvas"), dirMemoria);
     reiniciarTimer();
@@ -633,7 +633,7 @@ async function registrarAliasMovil() {
     const firmaPq = parFirm.pubHex + ":" + sigHex;
     const res = await broadcastMalla("/api/registrar_alias", { alias: al, direccion: dirMemoria, firma_pq: firmaPq, boveda_cifrada: bovStr });
     if (res && res.ok) {
-      est.innerText = "¡Usuario " + al + " registrado y verificado en la red!";
+      localStorage.setItem("dun_alias_"+dirMemoria,al);document.getElementById("wallet-alias-pill").innerText=al;est.innerText = "¡Usuario " + al + " registrado y verificado en la red!";
       sincronizarMalla(false);
     } else {
       est.innerText = "No se pudo registrar: " + (res.error || "Alias ocupado o sin nodos.");
