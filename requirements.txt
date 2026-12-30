@@ -5,4 +5,4 @@ cryptography
 waitress
 requests
 qrcode
-pillow>=13.0.1
+pillow>=12.0.0
