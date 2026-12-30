@@ -400,6 +400,7 @@ def auditar_integridad():
         raise RuntimeError("ALERTA: Cadena local corrupta o hash Genesis invalido")
 
 auditar_integridad()
+threading.Thread(target=sincronizar_con_pares, daemon=True).start()
 def sincronizar_arranque_inicial():
     if os.environ.get("RENDER") or os.environ.get("PORT"): return
     try:
