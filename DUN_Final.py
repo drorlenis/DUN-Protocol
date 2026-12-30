@@ -37,6 +37,21 @@ app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
 
 ARCHIVO_DB = "cadena_dun.db"
 ARCHIVO_BOVEDA = "boveda_soberana_dun.enc"
+def prep_semilla():
+    import sys, shutil, sqlite3
+    b = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    src = os.path.join(b, "cadena_semilla.db")
+    if not os.path.exists(src): return
+    necesita = not os.path.exists(ARCHIVO_DB)
+    if not necesita:
+        try:
+            c = sqlite3.connect(ARCHIVO_DB)
+            necesita = c.execute("SELECT COUNT(*) FROM bloques").fetchone()[0] < 100
+            c.close()
+        except Exception: necesita = True
+    if necesita: shutil.copy2(src, ARCHIVO_DB)
+prep_semilla()
+
 ARCHIVO_PARES = "pares_dun.json"
 
 # Lista abierta de nodos semilla (IPs publicas o direcciones .onion gratuitas de Tor)
@@ -367,6 +382,13 @@ def validar_contabilidad_completa(bloques, txs):
         saldos[para_dir] = saldos.get(para_dir, Decimal("0")) + dun_dec
     return True
 
+def prep_semilla():
+    import sys, shutil
+    if not os.path.exists(ARCHIVO_DB):
+        b = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        src = os.path.join(b, "cadena_semilla.db")
+        if os.path.exists(src): shutil.copy2(src, ARCHIVO_DB)
+prep_semilla()
 def auditar_integridad():
     conn = conectar_db()
     try:
@@ -378,6 +400,24 @@ def auditar_integridad():
         raise RuntimeError("ALERTA: Cadena local corrupta o hash Genesis invalido")
 
 auditar_integridad()
+def sincronizar_arranque_inicial():
+    if os.environ.get("RENDER") or os.environ.get("PORT"): return
+    try:
+        conn = conectar_db()
+        alt_loc = conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
+        req = urllib.request.Request("https://dun-protocol.onrender.com/api/cadena_completa", headers={"User-Agent": "Mozilla/5.0", "Origin": "https://dinerouniversal.org"})
+        d = json.loads(urllib.request.urlopen(req, timeout=15).read().decode())
+        blks = d.get("bloques", [])
+        if len(blks) > alt_loc:
+            for b in blks:
+                if int(b["indice"]) >= alt_loc:
+                    conn.execute("INSERT OR REPLACE INTO bloques (indice, hash_anterior, hash, timestamp, carril, dificultad, nonce, recompensa, comisiones_dun, minero) VALUES (?,?,?,?,?,?,?,?,?,?)", (b["indice"], b["hash_anterior"], b["hash"], b["timestamp"], b["carril"], b["dificultad"], b["nonce"], b["recompensa"], b["comisiones_dun"], b["minero"]))
+            conn.commit()
+        conn.close()
+    except Exception:
+        pass
+sincronizar_arranque_inicial()
+
 
 def difundir_bloque_a_pares(bloque_dict):
     def _enviar_bg():
@@ -733,32 +773,86 @@ def api_precio_dun():
     px = os.environ.get("PRECIO_DUN_USD", "0.00")
     return {"ok": True, "precio_usd": px, "moneda": "DolarDUN"}
 
-
 @app.route("/restaurar_alias", methods=["POST"])
 def restaurar_alias_web():
-    if not es_localhost(): return "Acceso denegado", 403
+    if not es_localhost(): return "Denegado", 403
     if request.form.get("csrf_token") != TOKEN_CSRF: return "Error CSRF", 400
     al = str(request.form.get("alias", "")).strip().lower()
     pw = str(request.form.get("password", "")).strip()
     if al and not al.startswith("@"): al = "@" + al
-    from cryptography.haztmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     try:
         req = urllib.request.Request("https://dun-protocol.onrender.com/api/recuperar_alias?alias=" + urllib.parse.quote(al), headers={"User-Agent": "Mozilla/5.0", "Origin": "https://dinerouniversal.org"})
         d = json.loads(urllib.request.urlopen(req, timeout=12).read().decode())
-        if not d.get("ok") or not d.get("boveda_cifrada"):
-            return f"<h3>Error: {d.get('error', 'Alias sin respaldo cifrado en red')}</h3><a href='/'>Volver</a>", 400
+        if not d.get("ok") or not d.get("boveda_cifrada"): return HTML_BASE.replace("__CONTENIDO__", "<div class=app><div class=card><h3>Alias sin respaldo cifrado en red</h3><a href='/'><button class=btn>VOLVER</button></a></div></div>"), 400
         obj = json.loads(d["boveda_cifrada"])
         kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=bytes(obj["salt"]), iterations=120000)
-        key = kdf.derive(pw.encode("utf-8"))
-        dec = AESGCM(key).decrypt(bytes(obj["iv"]), bytes(obj["ct"]), None).decode("utf-8")
-        pay = json.loads(dec) if dec.startswith("{") else {"seed": dec}
-        with open(ARCHIVO_BOVEDA, "w") as f:
-            json.dump({"direccion_publica": d["direccion"], "alias": al, "semilla_hex": pay.get("seed", ""), "jwkPriv": pay.get("jwkPriv", ""), "jwkPub": pay.get("jwkPub", "")}, f)
-        return redirect("/")
-    except Exception as e:
-        return f"<h3>Contrasena incorrecta o error de red: {e}</h3><a href='/'>Volver</a>", 400
+        dec = AESGCM(kdf.derive(pw.encode("utf-8"))).decrypt(bytes(obj["iv"]), bytes(obj["ct"]), None).decode("utf-8")
+        pay = json.loads(dec) if dec.startswith("{") else {"semilla": dec}
+        sf = os.urandom(16)
+        sec = json.dumps({"semilla": pay.get("semilla", pay.get("seed", "")), "pub": pay.get("pub", pay.get("jwkPub", "")), "priv": pay.get("priv", pay.get("jwkPriv", ""))}).encode()
+        cif = Fernet(derivar_clave_pbkdf2(pw, sf)).encrypt(sec).decode()
+        with open(ARCHIVO_BOVEDA, "w") as f: json.dump({"direccion_publica": d["direccion"], "salt_hex": sf.hex(), "datos_cifrados": cif}, f, indent=4)
+        return HTML_BASE.replace("__CONTENIDO__", "<div class=app><div class=card><h2>Wallet Restaurada</h2><a href='/'><button class=btn>ENTRAR</button></a></div></div>")
+    except Exception as e: return HTML_BASE.replace("__CONTENIDO__", f"<div class=app><div class=card><h3>Contrasena incorrecta o error: {html.escape(str(e))}</h3><a href='/'><button class=btn>VOLVER</button></a></div></div>"), 400
+
+@app.route("/subir_boveda", methods=["POST"])
+def subir_boveda_web():
+    if not es_localhost() or request.form.get("csrf_token") != TOKEN_CSRF: return "Denegado", 403
+    f = request.files.get("archivo_enc")
+    if not f: return "Archivo no enviado", 400
+    try:
+        data = json.loads(f.read().decode("utf-8"))
+        if "direccion_publica" not in data or "salt_hex" not in data or "datos_cifrados" not in data: return "Archivo .enc invalido", 400
+        with open(ARCHIVO_BOVEDA, "w", encoding="utf-8") as out: json.dump(data, out, indent=4)
+        return HTML_BASE.replace("__CONTENIDO__", "<div class=app><div class=card><h2>Wallet Restaurada</h2><a href='/'><button class=btn>ENTRAR</button></a></div></div>")
+    except Exception as e: return f"Error al leer .enc: {e}", 400
+
+@app.route("/restaurar_semilla", methods=["POST"])
+def restaurar_semilla_web():
+    if not es_localhost() or request.form.get("csrf_token") != TOKEN_CSRF: return "Denegado", 403
+    sem = " ".join(str(request.form.get("semilla", "")).strip().lower().split())
+    pwd = str(request.form.get("password", "")).strip()
+    if not Mnemonic("english").check(sem): return "Frase de 24 palabras invalida", 400
+    salt = os.urandom(16)
+    seed_b = Mnemonic("english").to_seed(sem)[:32]
+    pub, priv = keygen()
+    dir_pub = "DUN1_" + hashlib.sha256(bytes(pub)).hexdigest()[:32]
+    sec = json.dumps({"semilla": sem, "pub": bytes(pub).hex(), "priv": bytes(priv).hex()}).encode()
+    cif = Fernet(derivar_clave_pbkdf2(pwd, salt)).encrypt(sec).decode()
+    with open(ARCHIVO_BOVEDA, "w", encoding="utf-8") as out: json.dump({"direccion_publica": dir_pub, "salt_hex": salt.hex(), "datos_cifrados": cif}, out, indent=4)
+    return HTML_BASE.replace("__CONTENIDO__", "<div class=app><div class=card><h2>Wallet Restaurada</h2><a href='/'><button class=btn>ENTRAR</button></a></div></div>")
+
+@app.route("/subir_respaldo_alias", methods=["POST"])
+def subir_respaldo_alias_web():
+    if not es_localhost() or request.form.get("csrf_token") != TOKEN_CSRF: return "Denegado", 403
+    pwd = request.form.get("password", "")
+    with open(ARCHIVO_BOVEDA, "r") as f: meta = json.load(f)
+    mi_dir = meta["direccion_publica"]
+    try:
+        datos = json.loads(Fernet(derivar_clave_pbkdf2(pwd, bytes.fromhex(meta["salt_hex"]))).decrypt(meta["datos_cifrados"].encode()).decode())
+        conn = conectar_db()
+        row = conn.execute("SELECT alias FROM alias_directorio WHERE direccion = ?", (mi_dir,)).fetchone()
+        conn.close()
+        if not row: return "Primero registra un @alias arriba", 400
+        al = row["alias"]
+        from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        salt_a = os.urandom(16); iv_a = os.urandom(12)
+        kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt_a, iterations=120000)
+        ct_a = AESGCM(kdf.derive(pwd.encode("utf-8"))).encrypt(iv_a, json.dumps(datos).encode("utf-8"), None)
+        bov_cif = json.dumps({"v": 2, "salt": list(salt_a), "iv": list(iv_a), "ct": list(ct_a)})
+        bov_h = hashlib.sha256(bov_cif.encode()).hexdigest()
+        msg = f"ALIAS:{al}:{mi_dir}:{bov_h}".encode()
+        sig_h = sign(bytes.fromhex(datos["priv"]), msg).hex()
+        payload = {"alias": al, "direccion": mi_dir, "firma_pq": datos["pub"] + ":" + sig_h, "boveda_cifrada": bov_cif}
+        req = urllib.request.Request("https://dun-protocol.onrender.com/api/registrar_alias", data=json.dumps(payload).encode(), headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0", "Origin": "https://dinerouniversal.org"}, method="POST")
+        urllib.request.urlopen(req, timeout=12)
+        return HTML_BASE.replace("__CONTENIDO__", f"<div class=app><div class=card><h2>{al} Sincronizado en la Nube</h2><p>Ya puedes abrir tu wallet desde cualquier PC o telefono solo con {al} y tu contrasena.</p><a href='/'><button class=btn>ENTRAR</button></a></div></div>")
+    except Exception as e: return HTML_BASE.replace("__CONTENIDO__", f"<div class=app><div class=card><h3>Error: {html.escape(str(e))}</h3><a href='/'><button class=btn>VOLVER</button></a></div></div>"), 400
 
 @app.route("/api/estado_red")
 def api_estado_red():
@@ -1224,7 +1318,7 @@ def inicio():
                 <button type="submit" class="btn ambar">REVELAR 24 PALABRAS</button>
             </form>
             <hr style="border-color:#1e293b;margin:14px 0;">
-            <a href="/respaldar_boveda"><button type="button" class="btn" style="background:#334155;">⬇ DESCARGAR COPIA BOVEDA (.ENC)</button></a>
+            <a href="/respaldar_boveda"><button type="button" class="btn" style="background:#334155;">⬇ DESCARGAR COPIA BOVEDA (.ENC)</button></a><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#38bdf8;margin:6px 0;">1. Restaurar con @Alias + Contrasena</h3><form action="/restaurar_alias" method="post"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="alias" type="text" maxlength="32" placeholder="Tu @Alias (ej: @juan)" required><input name="password" type="password" maxlength="128" placeholder="Contrasena maestra" required><button type="submit" class="btn" style="background:#2563eb;">RESTAURAR DESDE LA RED</button></form><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#10b981;margin:6px 0;">2. Subir Copia de Boveda (.ENC)</h3><form action="/subir_boveda" method="post" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="archivo_enc" type="file" accept=".enc,.json" required><button type="submit" class="btn" style="background:#059669;">CARGAR ARCHIVO .ENC</button></form><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#fbbf24;margin:6px 0;">3. Restaurar con 24 Palabras Secretas</h3><form action="/restaurar_semilla" method="post"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="semilla" type="text" maxlength="512" placeholder="Pega tus 24 palabras separadas por espacio" required><input name="password" type="password" maxlength="128" placeholder="Nueva contrasena maestra" required><button type="submit" class="btn ambar">RESTAURAR CON 24 PALABRAS</button></form>
         </div>"""
 
     alias_display = mi_alias if mi_alias else "Sin @alias registrado"
@@ -1742,25 +1836,6 @@ def enviar():
     return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#10b981;'>Pago de {fmt_dun(monto)} DUN Enviado!</h2><p style='font-size:12px;color:#94a3b8;'>Comision ({fmt_dun(comision)} DUN) destinada al Pool de Staking.</p><a href='/'><button class='btn'>LISTO</button></a></div></div>")
 
 print("=== DUN FINAL MAESTRO LIMPIO EN PUERTO 5000 ===")
-
-def sincronizar_arranque_inicial():
-    if os.environ.get("RENDER") or os.environ.get("PORT"): return
-    try:
-        import urllib.request, json
-        conn = conectar_db()
-        alt_loc = conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
-        u = "https://dun-protocol.onrender.com/api/cadena_completa"
-        req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0", "Origin": "https://dinerouniversal.org"})
-        d = json.loads(urllib.request.urlopen(req, timeout=15).read().decode())
-        blks = d.get("bloques", [])
-        if len(blks) > alt_loc:
-            for b in blks:
-                conn.execute("INSERT OR REPLACE INTO bloques VALUES (?,?,?,?,?,?,?,?,?,?)", (b["indice"], b["hash_anterior"], b["timestamp"], b["carril"], b["dificultad"], b["nonce"], b["recompensa"], b["comisiones_dun"], b["minero"], b["hash"]))
-            conn.commit()
-        conn.close()
-    except Exception:
-        pass
-sincronizar_arranque_inicial()
 
 if __name__ == "__main__":
     import webbrowser
