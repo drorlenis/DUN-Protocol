@@ -475,6 +475,10 @@ def sincronizar_con_pares():
                 conn.execute('DELETE FROM bloques')
                 for b in blks:
                     conn.execute('INSERT OR REPLACE INTO bloques (indice,hash_anterior,hash,timestamp,carril,dificultad,nonce,recompensa,comisiones_dun,minero) VALUES (?,?,?,?,?,?,?,?,?,?)', (b['indice'], b['hash_anterior'], b['hash'], b['timestamp'], b['carril'], b['dificultad'], b['nonce'], b['recompensa'], b['comisiones_dun'], b['minero']))
+                for tx in (data.get("transacciones",[])+data.get("mempool",[])):
+                    conn.execute("INSERT OR REPLACE INTO transacciones (id,bloque_indice,de,para,monto,comision_dun,firma_pq,tx_hash,tx_nonce,timestamp) VALUES (?,?,?,?,?,?,?,?,?,?)", (tx.get("id"),tx.get("bloque_indice",-1),tx.get("de",""),tx.get("para",""),tx.get("monto","0"),tx.get("comision_dun","0"),tx.get("firma_pq",""),tx.get("tx_hash",""),tx.get("tx_nonce",""),tx.get("timestamp",0)))
+                for al in data.get("alias",[]):
+                    conn.execute("INSERT OR REPLACE INTO alias_directorio (alias,direccion,boveda_cifrada) VALUES (?,?,?)", (al.get("alias"),al.get("direccion"),al.get("boveda_cifrada","")))
                 conn.commit()
             conn.close()
         except Exception:
@@ -1163,7 +1167,7 @@ def inicio():
         total_red_staked = fmt_dun(g_stk["total_staked"]) if g_stk else "0"
 
         retenidos = conn.execute("SELECT * FROM pagos_protegidos WHERE (de = ? OR para = ?) AND estado = 'RETENIDO'", (mi_dir, mi_dir)).fetchall()
-        ultimos = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 2016").fetchall()
+        ultimos = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 8").fetchall()
     finally:
         conn.close()
 
@@ -1571,7 +1575,7 @@ def minar_auto():
             RETO_ACTUAL = secrets.token_hex(16)
             saldo = fmt_dun(obtener_saldo_dec(conn, mi_dir))
             nuevo_circ = fmt_dun(suministro_total_dec(conn))
-            ultimos = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 2016").fetchall()
+            ultimos = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 8").fetchall()
         finally:
             conn.close()
     difundir_bloque_a_pares(res["bloque"])
