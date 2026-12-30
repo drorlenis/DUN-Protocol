@@ -476,7 +476,7 @@ def sincronizar_con_pares():
                 for b in blks:
                     conn.execute('INSERT OR REPLACE INTO bloques (indice,hash_anterior,hash,timestamp,carril,dificultad,nonce,recompensa,comisiones_dun,minero) VALUES (?,?,?,?,?,?,?,?,?,?)', (b['indice'], b['hash_anterior'], b['hash'], b['timestamp'], b['carril'], b['dificultad'], b['nonce'], b['recompensa'], b['comisiones_dun'], b['minero']))
                 for tx in (data.get("transacciones",[])+data.get("mempool",[])):
-                    conn.execute("INSERT OR REPLACE INTO transacciones (id,bloque_indice,de,para,monto,comision_dun,firma_pq,tx_hash,tx_nonce,timestamp) VALUES (?,?,?,?,?,?,?,?,?,?)", (tx.get("id"),tx.get("bloque_indice",-1),tx.get("de",""),tx.get("para",""),tx.get("monto","0"),tx.get("comision_dun","0"),tx.get("firma_pq",""),tx.get("tx_hash",""),tx.get("tx_nonce",""),tx.get("timestamp",0)))
+                    conn.execute("INSERT OR REPLACE INTO transacciones (id,bloque_indice,de,para,dun,comision_dun,firma_pq,tx_hash) VALUES (?,?,?,?,?,?,?,?)", (tx.get("id"),tx.get("bloque_indice",-1),tx.get("de",""),tx.get("para",""),tx.get("monto","0"),tx.get("comision_dun","0"),tx.get("firma_pq",""),tx.get("tx_hash",""),tx.get("tx_nonce",""),tx.get("timestamp",0)))
                 for al in data.get("alias",[]):
                     conn.execute("INSERT OR REPLACE INTO alias_directorio (alias,direccion,boveda_cifrada) VALUES (?,?,?)", (al.get("alias"),al.get("direccion"),al.get("boveda_cifrada","")))
                 conn.commit()
