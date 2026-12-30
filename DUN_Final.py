@@ -1744,6 +1744,7 @@ def enviar():
 print("=== DUN FINAL MAESTRO LIMPIO EN PUERTO 5000 ===")
 
 def sincronizar_arranque_inicial():
+    if os.environ.get("RENDER") or os.environ.get("PORT"): return
     try:
         import urllib.request, json
         conn = conectar_db()
