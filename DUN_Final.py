@@ -758,7 +758,7 @@ def api_minar_movil():
 @app.route("/mempool")
 def pagina_mempool_publica():
     import mempool_dun
-    return mempool_dun.index()
+    return mempool_dun.app.test_client().get("/").get_data(as_text=True)
 
 @app.route("/api/precio_dun")
 def api_precio_dun():
