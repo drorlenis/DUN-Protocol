@@ -553,6 +553,17 @@ def registrar_fallo_boveda():
     if fallos_boveda["intentos"] >= 3:
         fallos_boveda["bloqueado_hasta"] = time.time() + 900
 
+def descifrar_boveda_compat(pwd, meta):
+    salt = bytes.fromhex(meta["salt_hex"])
+    ct = meta["datos_cifrados"].encode()
+    for r in (600000, 250000, 100000, 200000):
+        try:
+            dk = hashlib.pbkdf2_hmac("sha256", pwd.encode(), salt, r, dklen=32)
+            return json.loads(Fernet(base64.urlsafe_b64encode(dk)).decrypt(ct).decode())
+        except Exception:
+            pass
+    raise ValueError("Clave incorrecta")
+
 def derivar_clave_pbkdf2(password, salt_bytes):
     if not password or len(password) > 128:
         raise ValueError("Longitud invalida")
@@ -808,7 +819,7 @@ def subir_respaldo_alias_web():
     with open(ARCHIVO_BOVEDA, "r") as f: meta = json.load(f)
     mi_dir = meta["direccion_publica"]
     try:
-        datos = json.loads(Fernet(derivar_clave_pbkdf2(pwd, bytes.fromhex(meta["salt_hex"]))).decrypt(meta["datos_cifrados"].encode()).decode())
+        datos = descifrar_boveda_compat(pwd, meta)
         conn = conectar_db()
         row = conn.execute("SELECT alias FROM alias_directorio WHERE direccion = ?", (mi_dir,)).fetchone()
         conn.close()
@@ -1710,7 +1721,7 @@ def reg_alias():
         meta = json.load(f)
     mi_dir = meta["direccion_publica"]
     try:
-        datos = json.loads(Fernet(derivar_clave_pbkdf2(pwd, bytes.fromhex(meta["salt_hex"]))).decrypt(meta["datos_cifrados"].encode()).decode())
+        datos = descifrar_boveda_compat(pwd, meta)
         fallos_boveda["intentos"] = 0
     except Exception:
         registrar_fallo_boveda()
@@ -1745,7 +1756,7 @@ def ver_sem():
     with open(ARCHIVO_BOVEDA, "r") as f:
         meta = json.load(f)
     try:
-        datos = json.loads(Fernet(derivar_clave_pbkdf2(pwd, bytes.fromhex(meta["salt_hex"]))).decrypt(meta["datos_cifrados"].encode()).decode())
+        datos = descifrar_boveda_compat(pwd, meta)
         fallos_boveda["intentos"] = 0
         palabras = datos.get("semilla") or datos.get("semilla_24")
         return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h3 style='color:#fbbf24;'>Tus 24 Palabras:</h3><div class='dir-box' style='color:#fde68a;font-size:13px;'>{html.escape(str(palabras))}</div><a href='/'><button class='btn'>OCULTAR</button></a></div></div>")
@@ -1771,7 +1782,7 @@ def enviar():
         meta = json.load(f)
     mi_dir = meta["direccion_publica"]
     try:
-        datos = json.loads(Fernet(derivar_clave_pbkdf2(pwd, bytes.fromhex(meta["salt_hex"]))).decrypt(meta["datos_cifrados"].encode()).decode())
+        datos = descifrar_boveda_compat(pwd, meta)
         fallos_boveda["intentos"] = 0
     except Exception:
         registrar_fallo_boveda()
