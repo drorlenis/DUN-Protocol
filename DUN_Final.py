@@ -40,7 +40,7 @@ ARCHIVO_BOVEDA = "boveda_soberana_dun.enc"
 ARCHIVO_PARES = "pares_dun.json"
 
 # Lista abierta de nodos semilla (IPs publicas o direcciones .onion gratuitas de Tor)
-NODOS_SEMILLA_DUN = ["https://nodo.dinerouniversal.org"]
+NODOS_SEMILLA_DUN = ["https://dun-protocol.onrender.com"]
 HASH_GENESIS_OFICIAL = "000e025e89d573a4863ec74c0c471a3635e9dc85d7e89637efd42b9c2acea32c"
 
 # Reglas monetarias inmutables del protocolo DUN
