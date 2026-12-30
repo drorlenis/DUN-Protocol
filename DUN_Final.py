@@ -194,7 +194,7 @@ def obtener_ip_real():
                 pass
     return ip
 
-def permitir_peticion_api(ip, limite_por_min=300):
+def permitir_peticion_api(ip, limite_por_min=1800):
     ip = obtener_ip_real()
     ahora = time.time()
     with cerrojo_memoria:
@@ -841,7 +841,7 @@ def api_estado_red():
 
 @app.route("/api/transmitir_tx", methods=["POST"])
 def api_transmitir_tx():
-    if not permitir_peticion_api(request.remote_addr, limite_por_min=300):
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=1800):
         return {"error": "Rate limit"}, 429
     datos_tx = request.get_json(silent=True) or {}
     de_dir = str(datos_tx.get("de", ""))
@@ -1049,7 +1049,7 @@ def api_recuperar_alias():
 
 @app.route("/api/registrar_alias", methods=["POST"])
 def api_registrar_alias():
-    if not permitir_peticion_api(request.remote_addr, limite_por_min=60):
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=1800):
         return {"error": "Rate limit"}, 429
     datos = request.get_json(silent=True) or {}
     al = str(datos.get("alias", "")).strip().lower()
@@ -1585,7 +1585,7 @@ def minar_auto():
 def api_anunciar_nodo():
     if request.method == "OPTIONS":
         return "", 204
-    if not permitir_peticion_api(request.remote_addr, limite_por_min=30):
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=180):
         return {"error": "Rate limit"}, 429
     datos = request.get_json(silent=True) or {}
     url_nodo = str(datos.get("url", "")).strip().rstrip("/")
