@@ -46,7 +46,7 @@ def prep_semilla():
     if not necesita:
         try:
             c = sqlite3.connect(ARCHIVO_DB)
-            necesita = c.execute("SELECT COUNT(*) FROM bloques").fetchone()[0] < 100
+            necesita = c.execute("SELECT COUNT(*) FROM bloques").fetchone()[0] < 1
             c.close()
         except Exception: necesita = True
     if necesita: shutil.copy2(src, ARCHIVO_DB)
@@ -60,21 +60,21 @@ HASH_GENESIS_OFICIAL = "000e025e89d573a4863ec74c0c471a3635e9dc85d7e89637efd42b9c
 
 # Reglas monetarias inmutables del protocolo DUN
 MAX_SUMINISTRO_DUN = Decimal("21000000")
-TIEMPO_OBJETIVO_SEG = 120
+TIEMPO_OBJETIVO_SEG = 600
 INTERVALO_MINIMO_BLOQUE_SEG = 15
-BLOQUES_POR_HALVING = 1051200
+BLOQUES_POR_HALVING = 210000
 RECOMPENSA_INICIAL = Decimal("50")
 TASA_COMISION = Decimal("0.0001")
 COMISION_MINIMA_DUN = Decimal("0.00001000")
 MINIMO_STAKING_DUN = Decimal("1.00000000")
 COOLDOWN_MOVIL_SEG = 60
 EXPIRACION_ESCROW_SEG = 86400
-CARRILES = {"MOVIL": Decimal("0.40"), "PC": Decimal("0.30"), "ASIC": Decimal("0.30")}
+CARRILES = {"ASIC": Decimal("0.50"), "PC": Decimal("0.35"), "MOVIL": Decimal("0.15")}
 
 REGEX_DIRECCION = re.compile(r"^DUN1_[a-f0-9]{32}$")
 cerrojo_red = threading.Lock()
 cerrojo_memoria = threading.Lock()
-ALTURA_LEGACY_VERIFICADA = 719
+ALTURA_LEGACY_VERIFICADA = 0
 nodos_activos_mundo = {"127.0.0.1": time.time()}
 ultimo_minado_movil = {}
 historial_api_ip = {}
@@ -560,11 +560,11 @@ def calcular_dificultad(conn, carril="PC"):
         base, tope = 2, 4
     else:
         base, tope = 3 + int(math.log(contar_nodos(), 10)), min(3 + contar_nodos(), 64)
-    ultimos = conn.execute("SELECT timestamp, dificultad FROM bloques WHERE carril = ? ORDER BY indice DESC LIMIT 5", (carril,)).fetchall()
-    if len(ultimos) < 5:
+    ultimos = conn.execute("SELECT timestamp, dificultad FROM bloques WHERE carril = ? ORDER BY indice DESC LIMIT 2016", (carril,)).fetchall()
+    if len(ultimos) < 2016:
         return min(base, tope)
     t_real = float(ultimos[0]["timestamp"]) - float(ultimos[-1]["timestamp"])
-    t_esp = TIEMPO_OBJETIVO_SEG * 4
+    t_esp = TIEMPO_OBJETIVO_SEG * 2015
     dif = int(ultimos[0]["dificultad"])
     if t_real < (t_esp / 2):
         return min(max(dif + 1, base), tope)
@@ -677,7 +677,7 @@ def sellar_bloque_consenso(conn, minero, carril, nonce, hash_cliente=None, audit
     if not hash_real.startswith(prefijo):
         return None, "Prueba de trabajo insuficiente"
     ts_ahora = max(time.time(), float(ult["timestamp"]) + 0.01)
-    txs_pend = conn.execute("SELECT id, tx_hash, comision_dun FROM transacciones WHERE bloque_indice = -1 ORDER BY CAST(comision_dun AS REAL) DESC, id ASC LIMIT 500").fetchall()
+    txs_pend = conn.execute("SELECT id, tx_hash, comision_dun FROM transacciones WHERE bloque_indice = -1 ORDER BY CAST(comision_dun AS REAL) DESC, id ASC LIMIT 201600").fetchall()
     fees_bloque = sum((Decimal(t["comision_dun"]) for t in txs_pend), Decimal("0"))
     if fees_bloque > 0:
         acreditar_comision_al_pool_o1(conn, fees_bloque)
@@ -1115,7 +1115,7 @@ def api_cadena_completa():
         bloques = [dict(r) for r in conn.execute("SELECT * FROM bloques ORDER BY indice ASC").fetchall()]
         txs = [dict(r) for r in conn.execute("SELECT * FROM transacciones WHERE bloque_indice >= 0 ORDER BY id ASC").fetchall()]
         alias = [dict(r) for r in conn.execute("SELECT * FROM alias_directorio").fetchall()]
-        mempool = [dict(r) for r in conn.execute("SELECT * FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC LIMIT 500").fetchall()]
+        mempool = [dict(r) for r in conn.execute("SELECT * FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC LIMIT 201600").fetchall()]
         staking = [dict(r) for r in conn.execute("SELECT * FROM staking_usuarios").fetchall()]
         stk_g = dict(conn.execute("SELECT * FROM estado_staking_global WHERE id = 1").fetchone() or {})
     finally:
@@ -1163,7 +1163,7 @@ def inicio():
         total_red_staked = fmt_dun(g_stk["total_staked"]) if g_stk else "0"
 
         retenidos = conn.execute("SELECT * FROM pagos_protegidos WHERE (de = ? OR para = ?) AND estado = 'RETENIDO'", (mi_dir, mi_dir)).fetchall()
-        ultimos = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 5").fetchall()
+        ultimos = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 2016").fetchall()
     finally:
         conn.close()
 
@@ -1571,7 +1571,7 @@ def minar_auto():
             RETO_ACTUAL = secrets.token_hex(16)
             saldo = fmt_dun(obtener_saldo_dec(conn, mi_dir))
             nuevo_circ = fmt_dun(suministro_total_dec(conn))
-            ultimos = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 5").fetchall()
+            ultimos = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 2016").fetchall()
         finally:
             conn.close()
     difundir_bloque_a_pares(res["bloque"])
