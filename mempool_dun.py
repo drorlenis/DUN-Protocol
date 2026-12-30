@@ -66,7 +66,7 @@ def explorer_completo():
 
     altura = bloques[0]["indice"] if bloques else 0
     dif = bloques[0]["dificultad"] if bloques else 3
-    halving_cada = 1051200
+    halving_cada = 210000
     bloques_faltan = halving_cada - (altura % halving_cada)
     pct_halving = round(((altura % halving_cada) / halving_cada) * 100, 2)
 
@@ -177,7 +177,7 @@ def explorer_completo():
             </div>
             <div class="card">
                 <h3>Consenso de 3 Carriles Independientes</h3>
-                <p style="color:#94a3b8;font-size:14px;">Para evitar que las grandes granjas expulsen a los usuarios comunes, cada bloque reparte la emisión en 3 carriles aislados: <b>40% Teléfonos Móviles</b>, <b>30% Computadoras PC</b> y <b>30% Equipos ASIC/Rig</b>.</p>
+                <p style="color:#94a3b8;font-size:14px;">Para evitar que las grandes granjas expulsen a los usuarios comunes, cada bloque reparte la emisión en 3 carriles aislados: <b>50% Equipos ASIC/Rig (25 DUN)</b>, <b>35% Computadoras PC (17.5 DUN)</b> y <b>15% Teléfonos Móviles (7.5 DUN)</b>.</p>
             </div>
         </div>"""
     else:
