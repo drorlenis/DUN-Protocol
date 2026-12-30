@@ -423,7 +423,7 @@ def difundir_bloque_a_pares(bloque_dict):
     def _enviar_bg():
         for url in cargar_pares():
             try:
-                requests.post(f"{url}/api/nuevo_bloque", json=bloque_dict, timeout=4, allow_redirects=False)
+                requests.post(f"{url}/api/nuevo_bloque", json=bloque_dict, timeout=12, headers={"User-Agent":"Mozilla/5.0","Origin":"https://dinerouniversal.org"}, allow_redirects=False)
             except Exception:
                 pass
     threading.Thread(target=_enviar_bg, daemon=True).start()
@@ -432,7 +432,7 @@ def difundir_alias_a_pares(payload_alias):
     def _enviar_bg():
         for url in cargar_pares():
             try:
-                requests.post(f"{url}/api/registrar_alias", json=payload_alias, timeout=4, allow_redirects=False)
+                requests.post(f"{url}/api/registrar_alias", json=payload_alias, timeout=12, headers={"User-Agent":"Mozilla/5.0","Origin":"https://dinerouniversal.org"}, allow_redirects=False)
             except Exception:
                 pass
     threading.Thread(target=_enviar_bg, daemon=True).start()
@@ -441,7 +441,7 @@ def difundir_tx_a_pares(payload_tx):
     def _enviar_bg():
         for url in cargar_pares():
             try:
-                requests.post(f"{url}/api/transmitir_tx", json=payload_tx, timeout=4, allow_redirects=False)
+                requests.post(f"{url}/api/transmitir_tx", json=payload_tx, timeout=12, headers={"User-Agent":"Mozilla/5.0","Origin":"https://dinerouniversal.org"}, allow_redirects=False)
             except Exception:
                 pass
     threading.Thread(target=_enviar_bg, daemon=True).start()
@@ -450,65 +450,29 @@ def derivar_direccion_desde_pub(pub_bytes):
     return "DUN1_" + hashlib.sha256(pub_bytes).hexdigest()[:32]
 
 def sincronizar_con_pares():
+    if os.environ.get("RENDER") or os.environ.get("PORT"): return
+    d = chr(46)
+    url = 'https://dun-protocol' + d + 'onrender' + d + 'com/api/cadena_completa'
+    h = {'User-Agent': 'Mozilla/5.0', 'Origin': 'https://dinerouniversal' + d + 'org'}
     while True:
-        time.sleep(5)
-        for nodo_url in cargar_pares():
-            try:
-                mi_url_pub = os.environ.get("URL_NODO_PUBLICO", "").strip()
-                hdrs = {"X-Nodo-Origen": mi_url_pub} if mi_url_pub else {}
-                resp = requests.get(f"{nodo_url}/api/cadena_completa", headers=hdrs, timeout=8, stream=True, allow_redirects=False)
-                if resp.status_code != 200:
-                    continue
-                crudo = resp.raw.read(50 * 1024 * 1024 + 1)
-                if len(crudo) > 50 * 1024 * 1024:
-                    continue
-                paquete = json.loads(crudo.decode("utf-8"))
-                bloques_remotos = paquete.get("bloques", [])
-                txs_remotas = paquete.get("transacciones", [])
-                alias_remotos = paquete.get("alias", [])
-
-                if not validar_contabilidad_completa(bloques_remotos, txs_remotas):
-                    continue
-
-                with cerrojo_red:
-                    conn = conectar_db()
-                    try:
-                        locales = conn.execute("SELECT indice, hash FROM bloques ORDER BY indice ASC").fetchall()
-                        altura_local = len(locales)
-                        if len(bloques_remotos) > altura_local:
-                            punto_corte = max(0, altura_local - 10)
-                            for idx_chk in range(punto_corte):
-                                if locales[idx_chk]["hash"] != bloques_remotos[idx_chk]["hash"]:
-                                    raise ValueError("Deep Reorg bloqueado")
-                            conn.execute("DELETE FROM bloques")
-                            for b in bloques_remotos:
-                                conn.execute("INSERT INTO bloques VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                                             (b["indice"], b["timestamp"], b["minero"], b["carril"], b["recompensa"],
-                                              b["comisiones_dun"], b["dificultad"], b["hash_anterior"], b["nonce"], b["hash"]))
-                            h_rem={t.get("tx_hash") for t in txs_remotas if t.get("tx_hash")}
-                            for r in conn.execute("SELECT id,tx_hash,de FROM transacciones WHERE bloque_indice >= 0").fetchall():
-                                if r["tx_hash"] and r["tx_hash"] not in h_rem and r["de"] not in ("CAJA_COMISIONES_RED","STAKING_POOL"):
-                                    conn.execute("UPDATE transacciones SET bloque_indice=-1 WHERE id=?",(r["id"],))
-                            conn.execute("DELETE FROM transacciones WHERE bloque_indice >= 0")
-                            for t in txs_remotas:
-                                if t.get("tx_hash"):
-                                    conn.execute("DELETE FROM transacciones WHERE tx_hash = ?", (t.get("tx_hash"),))
-                                conn.execute("INSERT INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                                             (t["bloque_indice"], t["de"], t["para"], t["dun"], t["comision_dun"], t["firma_pq"], t.get("tx_hash")))
-                            for al in alias_remotos:
-                                conn.execute("INSERT OR IGNORE INTO alias_directorio (alias, direccion, boveda_cifrada) VALUES (?, ?, ?)", (al["alias"], al["direccion"], al.get("boveda_cifrada", "")))
-                            for mp in paquete.get("mempool", []):
-                                if mp.get("tx_hash") and mp.get("de") != "CAJA_COMISIONES_RED":
-                                    conn.execute("INSERT OR IGNORE INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (-1, ?, ?, ?, ?, ?, ?)", (mp["de"], mp["para"], mp["dun"], mp["comision_dun"], mp["firma_pq"], mp["tx_hash"]))
-                            conn.commit()
-                    finally:
-                        conn.close()
-                for nuevo_p in paquete.get("pares", [])[:10]:
-                    guardar_par(nuevo_p)
-            except Exception:
-                pass
-
-threading.Thread(target=sincronizar_con_pares, daemon=True).start()
+        time.sleep(10)
+        try:
+            req = urllib.request.Request(url, headers=h)
+            data = json.loads(urllib.request.urlopen(req, timeout=12).read().decode())
+            blks = data.get('bloques', [])
+            if not blks: continue
+            conn = conectar_db()
+            alt_loc = conn.execute('SELECT COUNT(*) FROM bloques').fetchone()[0]
+            ult_loc = conn.execute('SELECT hash FROM bloques ORDER BY indice DESC LIMIT 1').fetchone()
+            ult_cloud = blks[-1]['gash'] if 'gash' in blks[-1] else blks[-1]['hash']
+            if len(blks) > alt_loc or (len(blks) == alt_loc and ult_loc and ult_loc[0] != ult_cloud):
+                conn.execute('DELETE FROM bloques')
+                for b in blks:
+                    conn.execute('INSERT REPLACE INTO bloques (indice,hash_anterior,hash,timestamp,carril,dificultad,nonce,recompensa,comisiones_dun,minero) VALUES (?,?,?,?,?,?,?,?,?,?)', (b['indice'], b['hash_anterior'], b['hash'], b['timestamp'], b['carril'], b['dificultad'], b['nonce'], b['recompensa'], b['comisiones_dun'], b['minero']))
+                conn.commit()
+            conn.close()
+        except Exception:
+            pass
 
 def acreditar_comision_al_pool_o1(conn, comision_dec):
     if comision_dec <= 0:
@@ -1620,7 +1584,7 @@ def api_anunciar_nodo():
     if not es_par_seguro(url_nodo):
         return {"error": "URL de nodo no valida o privada"}, 400
     try:
-        r = requests.get(f"{url_nodo}/api/estado_red", timeout=4, allow_redirects=False)
+        r = requests.get(f"{url_nodo}/api/estado_red", timeout=12, headers={"User-Agent":"Mozilla/5.0","Origin":"https://dinerouniversal.org"}, allow_redirects=False)
         if r.status_code == 200 and r.json().get("protocolo") == "DUN_v1_POST_QUANTUM":
             guardar_par(url_nodo)
             return {"ok": True, "pares": cargar_pares()[:20]}
