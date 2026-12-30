@@ -453,6 +453,7 @@ def _arrancar_hilo_sync():
     pass
     
 def sincronizar_con_pares():
+    import urllib.request, json
     if os.environ.get("RENDER") or os.environ.get("PORT"): return
     d = chr(46)
     url = 'https://dun-protocol' + d + 'onrender' + d + 'com/api/cadena_completa'
