@@ -15,8 +15,6 @@ def consultar_db():
     if _CACHE["d"] and time.time()-_CACHE["t"]<5: return _CACHE["d"]
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=30000")
     conn.execute("PRAGMA busy_timeout=15000;")
     conn.execute("PRAGMA query_only=ON;")
     try:
@@ -105,8 +103,6 @@ def explorer_completo():
         q=q[:64]
         conn = sqlite3.connect(DB_PATH, timeout=15)
         conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=30000")
         if q.isdigit():
             b_enc = conn.execute("SELECT * FROM bloques WHERE indice = ?", (int(q),)).fetchone()
             if b_enc:
