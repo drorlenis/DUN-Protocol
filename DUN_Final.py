@@ -214,6 +214,8 @@ def conectar_db():
     falta = not os.path.exists(ARCHIVO_DB)
     conn = sqlite3.connect(ARCHIVO_DB, timeout=30.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=30000")
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA synchronous=NORMAL;")
     conn.execute("PRAGMA busy_timeout=30000;")
@@ -222,6 +224,8 @@ def conectar_db():
         inicializar_db()
         conn = sqlite3.connect(ARCHIVO_DB, timeout=30.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=30000")
     return conn
 
 def inicializar_db():
