@@ -473,7 +473,7 @@ def sincronizar_con_pares():
             if len(blks) != alt_loc or hash_loc_en_punta != ult_hash:
                 conn.execute('DELETE FROM bloques')
                 for b in blks:
-                    conn.execute('INSERT REPLACE INTO bloques (indice,hash_anterior,hash,timestamp,carril,dificultad,nonce,recompensa,comisiones_dun,minero) VALUES (?,?,?,?,?,?,?,?,?,?)', (b['indice'], b['hash_anterior'], b['hash'], b['timestamp'], b['carril'], b['dificultad'], b['nonce'], b['recompensa'], b['comisiones_dun'], b['minero']))
+                    conn.execute('INSERT OR REPLACE INTO bloques (indice,hash_anterior,hash,timestamp,carril,dificultad,nonce,recompensa,comisiones_dun,minero) VALUES (?,?,?,?,?,?,?,?,?,?)', (b['indice'], b['hash_anterior'], b['hash'], b['timestamp'], b['carril'], b['dificultad'], b['nonce'], b['recompensa'], b['comisiones_dun'], b['minero']))
                 conn.commit()
             conn.close()
         except Exception:
