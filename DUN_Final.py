@@ -1742,6 +1742,25 @@ def enviar():
     return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#10b981;'>Pago de {fmt_dun(monto)} DUN Enviado!</h2><p style='font-size:12px;color:#94a3b8;'>Comision ({fmt_dun(comision)} DUN) destinada al Pool de Staking.</p><a href='/'><button class='btn'>LISTO</button></a></div></div>")
 
 print("=== DUN FINAL MAESTRO LIMPIO EN PUERTO 5000 ===")
+
+def sincronizar_arranque_inicial():
+    try:
+        import urllib.request, json
+        conn = conectar_db()
+        alt_loc = conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
+        u = "https://dun-protocol.onrender.com/api/cadena_completa"
+        req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0", "Origin": "https://dinerouniversal.org"})
+        d = json.loads(urllib.request.urlopen(req, timeout=15).read().decode())
+        blks = d.get("bloques", [])
+        if len(blks) > alt_loc:
+            for b in blks:
+                conn.execute("INSERT OR REPLACE INTO bloques VALUES (?,?,?,?,?,?,?,?,?,?)", (b["indice"], b["hash_anterior"], b["timestamp"], b["carril"], b["dificultad"], b["nonce"], b["recompensa"], b["comisiones_dun"], b["minero"], b["hash"]))
+            conn.commit()
+        conn.close()
+    except Exception:
+        pass
+sincronizar_arranque_inicial()
+
 if __name__ == "__main__":
     import webbrowser
     serve(app, host=os.environ.get("HOST_DUN", "0.0.0.0"), port=int(os.environ.get("PUERTO_DUN", 5000)), threads=16)  # nosec B104
