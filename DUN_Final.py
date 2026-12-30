@@ -449,6 +449,9 @@ def difundir_tx_a_pares(payload_tx):
 def derivar_direccion_desde_pub(pub_bytes):
     return "DUN1_" + hashlib.sha256(pub_bytes).hexdigest()[:32]
 
+def _arrancar_hilo_sync():
+    threading.Thread(target=sincronizar_con_pares, daemon=True).start()
+
 def sincronizar_con_pares():
     if os.environ.get("RENDER") or os.environ.get("PORT"): return
     d = chr(46)
