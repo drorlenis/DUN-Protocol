@@ -902,9 +902,9 @@ def api_transmitir_tx():
     try:
         pub_bytes = bytes.fromhex(pub_hex)
         sig_bytes = bytes.fromhex(sig_hex)
-        if derivar_direccion_desde_pub(pub_bytes) != de_dir:
-            return {"error": "La llave publica no pertenece al emisor"}, 403
         if len(sig_bytes) >= 2000:
+            if derivar_direccion_desde_pub(pub_bytes) != de_dir:
+                return {"error": "La llave publica no pertenece al emisor"}, 403
             if not verify(pub_bytes, tx_hash.encode(), sig_bytes):
                 return {"error": "Firma poscuantica ML-DSA-65 invalida"}, 400
         elif len(pub_hex) == 130 and pub_hex.startswith("04") and len(sig_hex) == 128:
