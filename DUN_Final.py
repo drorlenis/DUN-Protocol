@@ -1181,7 +1181,7 @@ def inicio():
                 <h2 style="margin-top:0;">Crear Boveda Poscuantica</h2>
                 <form action="/crear_boveda" method="post">
                     <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
-                    <input name="password" type="password" maxlength="128" placeholder="Crea una contraseña segura (max 128)" required>
+                    <input name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="Crea una contraseña segura (max 128)" required>
                     <button type="submit" class="btn">CREAR WALLET NUEVA</button>
                 </form>
             </div>
@@ -1268,7 +1268,7 @@ def inicio():
             <form action="/alias" method="post">
                 <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
                 <input name="alias" maxlength="21" placeholder="Ej: @dinerouniversal" required>
-                <input name="password" type="password" maxlength="128" placeholder="Tu contrasena de boveda (para firmar)" required>
+                <input name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="Tu contrasena de boveda (para firmar)" required>
                 <button type="submit" class="btn">FIRMAR Y RECLAMAR USUARIO UNICO</button>
             </form>
             <hr style="border-color:#1e293b;margin:14px 0;">"""
@@ -1294,7 +1294,7 @@ def inicio():
                 </div>
                 <div id="preview-fee" style="font-size:11px;color:#94a3b8;margin-bottom:10px;">Comision de red: 0.01% (min 0.00001 DUN)</div>
                 <input name="pin" maxlength="4" placeholder="PIN 4 digitos (Opcional)">
-                <input name="password" type="password" maxlength="128" placeholder="Contrasena maestra" required>
+                <input name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="Contrasena maestra" required>
                 <button type="submit" class="btn verde">ENVIAR PAGO INSTANTANEO</button>
             </form>
         </div>
@@ -1332,11 +1332,11 @@ def inicio():
             <div class="titulo" style="color:#fbbf24;">Ver 24 Palabras Secretas</div>
             <form action="/semilla" method="post">
                 <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
-                <input name="password" type="password" maxlength="128" placeholder="Contrasena maestra" required>
+                <input name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="Contrasena maestra" required>
                 <button type="submit" class="btn ambar">REVELAR 24 PALABRAS</button>
             </form>
             <hr style="border-color:#1e293b;margin:14px 0;">
-            <a href="/respaldar_boveda"><button type="button" class="btn" style="background:#334155;">⬇ DESCARGAR COPIA BOVEDA (.ENC)</button></a><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#38bdf8;margin:6px 0;">1. Restaurar con @Alias + Contrasena</h3><form action="/restaurar_alias" method="post"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="alias" type="text" maxlength="32" placeholder="Tu @Alias (ej: @juan)" required><input name="password" type="password" maxlength="128" placeholder="Contrasena maestra" required><button type="submit" class="btn" style="background:#2563eb;">RESTAURAR DESDE LA RED</button></form><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#10b981;margin:6px 0;">2. Subir Copia de Boveda (.ENC)</h3><form action="/subir_boveda" method="post" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="archivo_enc" type="file" accept=".enc,.json" required><button type="submit" class="btn" style="background:#059669;">CARGAR ARCHIVO .ENC</button></form><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#fbbf24;margin:6px 0;">3. Restaurar con 24 Palabras Secretas</h3><form action="/restaurar_semilla" method="post"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="semilla" type="text" maxlength="512" placeholder="Pega tus 24 palabras separadas por espacio" required><input name="password" type="password" maxlength="128" placeholder="Nueva contrasena maestra" required><button type="submit" class="btn ambar">RESTAURAR CON 24 PALABRAS</button></form>
+            <a href="/respaldar_boveda"><button type="button" class="btn" style="background:#334155;">⬇ DESCARGAR COPIA BOVEDA (.ENC)</button></a><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#38bdf8;margin:6px 0;">1. Restaurar con @Alias + Contrasena</h3><form action="/restaurar_alias" method="post"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="alias" type="text" maxlength="32" placeholder="Tu @Alias (ej: @juan)" required><input name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="Contrasena maestra" required><button type="submit" class="btn" style="background:#2563eb;">RESTAURAR DESDE LA RED</button></form><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#10b981;margin:6px 0;">2. Subir Copia de Boveda (.ENC)</h3><form action="/subir_boveda" method="post" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="archivo_enc" type="file" accept=".enc,.json" required><button type="submit" class="btn" style="background:#059669;">CARGAR ARCHIVO .ENC</button></form><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#fbbf24;margin:6px 0;">3. Restaurar con 24 Palabras Secretas</h3><form action="/restaurar_semilla" method="post"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="semilla" type="text" maxlength="512" placeholder="Pega tus 24 palabras separadas por espacio" required><input name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="Nueva contrasena maestra" required><button type="submit" class="btn ambar">RESTAURAR CON 24 PALABRAS</button></form>
         </div>"""
 
     alias_display = mi_alias if mi_alias else "Sin @alias registrado"
@@ -1823,12 +1823,13 @@ def enviar():
     with cerrojo_red:
         conn = conectar_db()
         try:
+            if dest_raw.startswith("dun1_"): dest_raw = "DUN1_" + dest_raw[5:]
             if dest_raw and not dest_raw.startswith("DUN1_") and not dest_raw.startswith("@"): dest_raw = "@" + dest_raw
             if dest_raw.startswith("@"):
                 r = conn.execute("SELECT direccion FROM alias_directorio WHERE alias = ?", (dest_raw,)).fetchone()
                 dest = r["direccion"] if r else ""
             else:
-                dest = request.form.get("destino", "").strip()
+                dest = dest_raw
             if not es_direccion_valida(dest) or dest == mi_dir or (monto + comision) > obtener_saldo_dec(conn, mi_dir):
                 return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Destino invalido o saldo insuficiente</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>")
             if conn.execute("SELECT COUNT(*) FROM transacciones WHERE de = ? AND bloque_indice = -1", (mi_dir,)).fetchone()[0] >= 10:
