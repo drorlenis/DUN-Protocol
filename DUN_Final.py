@@ -483,6 +483,8 @@ def sincronizar_con_pares():
                     conn.execute("INSERT OR REPLACE INTO transacciones (id,bloque_indice,de,para,dun,comision_dun,firma_pq,tx_hash) VALUES (?,?,?,?,?,?,?,?)", (tx.get("id"),tx.get("bloque_indice",-1),tx.get("de",""),tx.get("para",""),tx.get("monto","0"),tx.get("comision_dun","0"),tx.get("firma_pq",""),tx.get("tx_hash",""),tx.get("tx_nonce",""),tx.get("timestamp",0)))
                 for al in data.get("alias",[]):
                     conn.execute("INSERT OR REPLACE INTO alias_directorio (alias,direccion,boveda_cifrada) VALUES (?,?,?)", (al.get("alias"),al.get("direccion"),al.get("boveda_cifrada","")))
+                for st in data.get("staking",[]):
+                    conn.execute("INSERT OR REPLACE INTO staking_usuarios (direccion,monto_bloqueado,indice_entrada,recompensas_pendientes) VALUES (?,?,?,?)", (st.get("direccion"),st.get("monto_bloqueado","0"),st.get("indice_entrada","0"),st.get("recompensas_pendientes","0")))
                 conn.commit()
             conn.close()
         except Exception:
