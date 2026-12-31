@@ -1278,6 +1278,7 @@ def inicio():
             <form action="/retirar_staking" method="post">
                 <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
                 <input name="monto_retiro" type="number" step="0.00000001" placeholder="Monto a retirar (Max: {fmt_dun(mi_staked_dec)} DUN)">
+                <input name="password" type="password" placeholder="Contrasena de Boveda (Firma ML-DSA-65)" required>
                 <button type="submit" name="modo" value="parcial" class="btn verde" style="margin-bottom:8px;">RETIRAR MONTO + COBRAR GANANCIAS</button>
                 <button type="submit" name="modo" value="todo" class="btn" style="background:#334155;">RETIRAR TODO ({total_retirable} DUN)</button>
             </form>"""
@@ -1342,6 +1343,7 @@ def inicio():
                     <button type="button" onclick="setPctStk(0.75)" style="background:#1e293b;color:#a78bfa;border:1px solid #4c1d95;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">75%</button>
                     <button type="button" onclick="setPctStk(1.00)" style="background:#1e293b;color:#a78bfa;border:1px solid #4c1d95;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">100%</button>
                 </div>
+                <input name="password" type="password" placeholder="Contrasena de Boveda (Firma ML-DSA-65)" required>
                 <button type="submit" class="btn morado">DEPOSITAR EN STAKING</button>
             </form>
             {retiro_html}
@@ -1522,8 +1524,13 @@ def hacer_staking():
     monto = validar_decimal_seguro(request.form.get("monto_stk", ""))
     if not monto or monto < MINIMO_STAKING_DUN:
         return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h3>El deposito minimo en Staking es {fmt_dun(MINIMO_STAKING_DUN)} DUN</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 400
+    pwd_stk = request.form.get("password", "")
     with open(ARCHIVO_BOVEDA, "r") as f:
-        mi_dir = json.load(f)["direccion_publica"]
+        bov_s = json.load(f)
+    mi_dir = bov_s["direccion_publica"]
+    sec_s = descifrar_boveda_compat(pwd_stk, bov_s)
+    if not sec_s:
+        return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Contrasena incorrecta para firmar Staking</h3><a href='/' ><button class='btn'>VOLVER</button></a></div></div>"), 403
     with cerrojo_red:
         conn = conectar_db()
         try:
@@ -1539,7 +1546,8 @@ def hacer_staking():
             row_s = conn.execute("SELECT monto_bloqueado FROM staking_usuarios WHERE direccion=?", (mi_dir,)).fetchone()
             mb_nuevo = row_s["monto_bloqueado"] if row_s else "0"
             conn.commit()
-            threading.Thread(target=lambda: [requests.post(u+"/api/staking_movil", json={"direccion":mi_dir,"monto_bloqueado":mb_nuevo}, timeout=8, headers={"Origin":"https://dinerouniversal.org"}) for u in list(dict.fromkeys(["https://dun-protocol.onrender.com"]+cargar_pares()))], daemon=True).start()
+            tx_n_s=secrets.token_hex(16); m_s=fmt_dun(monto); msg_s=f"STAKING:bloquear:{mi_dir}:{m_s}:{tx_n_s}".encode(); sig_s=sign(bytes.fromhex(sec_s["priv"]),msg_s).hex(); pay_s={"accion":"bloquear","direccion":mi_dir,"monto":m_s,"monto_bloqueado":mb_nuevo,"tx_nonce":tx_n_s,"firma_pq":sec_s["pub"]+":"+sig_s};
+            threading.Thread(target=lambda: [requests.post(u+"/api/staking_movil", json=pay_s, timeout=8, headers={"Origin":"https://dinerouniversal.org"}) for u in list(dict.fromkeys(["https://dun-protocol.onrender.com"]+cargar_pares()))], daemon=True).start()
         finally:
             conn.close()
     return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#a78bfa;'>{fmt_dun(monto)} DUN en Staking!</h2><p style='color:#94a3b8;font-size:13px;'>Retiro libre parcial o total en cualquier segundo.</p><a href='/'><button class='btn'>LISTO</button></a></div></div>")
@@ -1550,8 +1558,13 @@ def retirar_staking():
         return "Denegado", 403
     modo = request.form.get("modo", "todo")
     monto_parcial = validar_decimal_seguro(request.form.get("monto_retiro", ""))
+    pwd_stk = request.form.get("password", "")
     with open(ARCHIVO_BOVEDA, "r") as f:
-        mi_dir = json.load(f)["direccion_publica"]
+        bov_s = json.load(f)
+    mi_dir = bov_s["direccion_publica"]
+    sec_s = descifrar_boveda_compat(pwd_stk, bov_s)
+    if not sec_s:
+        return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Contrasena incorrecta para firmar Staking</h3><a href='/' ><button class='btn'>VOLVER</button></a></div></div>"), 403
     with cerrojo_red:
         conn = conectar_db()
         try:
