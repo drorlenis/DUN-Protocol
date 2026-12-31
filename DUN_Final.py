@@ -724,6 +724,7 @@ def sellar_bloque_consenso(conn, minero, carril, nonce, hash_cliente=None, audit
     for tx_row in txs_pend:
         conn.execute("UPDATE transacciones SET bloque_indice = ? WHERE id = ?", (nuevo_idx, tx_row["id"]))
     bloque_completo = {"indice": nuevo_idx, "timestamp": ts_ahora, "minero": minero, "carril": carril, "recompensa": rec_str, "comisiones_dun": str(fees_bloque), "dificultad": dif_bloque, "hash_anterior": hash_ant, "nonce": str(nonce), "hash": hash_real, "tx_hashes": [r["tx_hash"] for r in txs_pend]}
+    difundir_bloque_a_pares(bloque_completo)
     return {"indice": nuevo_idx, "recompensa": rec_str, "hash": hash_real, "dif": dif_bloque, "bloque": bloque_completo}, None
 
 @app.route("/api/trabajo_movil")
