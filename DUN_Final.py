@@ -317,9 +317,9 @@ def verificar_firma_tx_remota(t):
     try:
         pub_bytes = bytes.fromhex(pub_hex)
         sig_bytes = bytes.fromhex(sig_hex)
-        if derivar_direccion_desde_pub(pub_bytes) != de_dir:
-            return False
         if len(sig_bytes) >= 2000:
+            if derivar_direccion_desde_pub(pub_bytes) != de_dir:
+                return False
             return bool(verify(pub_bytes, tx_hash.encode(), sig_bytes))
         elif len(pub_hex) == 130 and pub_hex.startswith("04") and len(sig_hex) == 128:
             pk = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), pub_bytes)
