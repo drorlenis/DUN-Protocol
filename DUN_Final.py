@@ -978,6 +978,10 @@ def api_nuevo_bloque():
             )
             for txh in tx_hashes:
                 conn.execute("UPDATE transacciones SET bloque_indice = ? WHERE tx_hash = ?", (int(b["indice"]), str(txh)))
+            pend_auto = conn.execute("SELECT tx_hash, comision_dun FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC LIMIT 50").fetchall()
+            for pa in pend_auto:
+                conn.execute("UPDATE transacciones SET bloque_indice = ? WHERE tx_hash = ?", (int(b["indice"]), pa["tx_hash"]))
+                acreditar_comision_al_pool_o1(conn, Decimal(str(pa["comision_dun"])))
             conn.commit()
         finally:
             conn.close()
