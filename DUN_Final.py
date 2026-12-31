@@ -953,7 +953,7 @@ def api_transmitir_tx():
 
 @app.route("/api/nuevo_bloque", methods=["POST"])
 def api_nuevo_bloque():
-    if not permitir_peticion_api(request.remote_addr, limite_por_min=180):
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=1800):
         return {"error": "Rate limit"}, 429
     b = request.get_json(silent=True) or {}
     required = ("indice", "timestamp", "minero", "carril", "recompensa", "comisiones_dun", "dificultad", "hash_anterior", "nonce", "hash")
