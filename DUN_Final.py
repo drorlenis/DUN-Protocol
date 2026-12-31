@@ -1830,7 +1830,7 @@ def enviar():
                 firma_hex = bytes(firma).hex()
             except Exception:
                 return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Error firmando con ML-DSA-65</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 500
-            firma_y_pub = f"{(datos.get('pub') or datos.get('llave_pub_hex') or '')}:{firma_hex}"
+            firma_y_pub = f"{(datos.get('pub') or datos.get('pub_hex') or datos.get('llave_pub_hex') or '')}:{firma_hex}"
             if pin:
                 conn.execute("INSERT INTO pagos_protegidos VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'RETENIDO')",
                              (secrets.token_hex(6), mi_dir, dest, str(monto), str(comision), hashlib.sha256(pin.encode()).hexdigest(), time.time()))
