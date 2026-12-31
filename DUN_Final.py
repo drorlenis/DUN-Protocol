@@ -893,8 +893,9 @@ def api_transmitir_tx():
         return {"error": "Formato de firma invalido"}, 400
     if not tx_nonce or len(tx_nonce) != 32:
         return {"error": "Nonce de transaccion obligatorio o invalido"}, 400
-    canon = f"{HASH_GENESIS_OFICIAL}:{tx_nonce}:{de_dir}->{para_dir}:{str(monto_dec)}:{str(fee_dec)}"
-    if hashlib.sha256(canon.encode()).hexdigest() != tx_hash:
+    canon1 = f"{HASH_GENESIS_OFICIAL}:{tx_nonce}:{de_dir}->{para_dir}:{str(monto_dec)}:{str(fee_dec)}"
+    canon2 = f"{HASH_GENESIS_OFICIAL}:{tx_nonce}:{de_dir}->{para_dir}:{str(datos_tx.get('dun','')).strip()}:{str(datos_tx.get('comision_dun','')).strip()}"
+    if tx_hash not in (hashlib.sha256(canon1.encode()).hexdigest(), hashlib.sha256(canon2.encode()).hexdigest()):
         return {"error": "Hash de transaccion manipulado"}, 400
 
     pub_hex, sig_hex = firma_pq.split(":", 1)
