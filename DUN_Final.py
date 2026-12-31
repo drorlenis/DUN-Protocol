@@ -784,6 +784,11 @@ def restaurar_alias_web():
         d = json.loads(urllib.request.urlopen(req, timeout=12).read().decode())
         if not d.get("ok") or not d.get("boveda_cifrada"): return HTML_BASE.replace("__CONTENIDO__", "<div class=app><div class=card><h3>Alias sin respaldo cifrado en red</h3><a href='/'><button class=btn>VOLVER</button></a></div></div>"), 400
         obj = json.loads(d["boveda_cifrada"])
+        if "datos_cifrados" in obj and "salt_hex" in obj:
+            descifrar_boveda_compat(pw, obj)
+            with open(ARCHIVO_BOVEDA, "w", encoding="utf-8") as fb:
+                json.dump(obj, fb, indent=4)
+            return redirect("/")
         kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=bytes(obj["salt"]), iterations=120000)
         dec = AESGCM(kdf.derive(pw.encode("utf-8"))).decrypt(bytes(obj["iv"]), bytes(obj["ct"]), None).decode("utf-8")
         pay = json.loads(dec) if dec.startswith("{") else {"semilla": dec}
