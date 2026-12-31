@@ -3,7 +3,7 @@
 Red P2P poscuantica bajo **Licencia MIT**.
 
 - **Wallet Movil:** https://dinerouniversal.org **Windows (.EXE):** https://github.com/drorlenis/DUN-Protocol/releases/latest
-- **SHA-256 Win64:** 3c97236f7a3aba2a23773c0a984ac3fe0e023ae80ac72fa9726cbe9e6c0ea468
+- **SHA-256 Win64:** c1b190bd8860c85bbe15c0f185daefe32b0c732612edc12f37b97c7508d94327
 - **Linux / Ubuntu:** `curl -sSL https://raw.githubusercontent.com/drorlenis/DUN-Protocol/main/instalar_dun_linux.sh | bash`
 - **Nodo Comunitario:** `export URL_NODO_PUBLICO="https://tu-dominio.com" && python3 lanzador_dun.py`
 
