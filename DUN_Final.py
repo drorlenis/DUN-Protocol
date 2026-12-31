@@ -185,7 +185,7 @@ def guardar_par(url_par):
 
 def obtener_ip_real():
     ip = request.remote_addr or "unknown"
-    if ip in ("127.0.0.1", "::1"):
+    if ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
         cf_ip = request.headers.get("CF-Connecting-IP", "").strip()
         if cf_ip:
             try:
@@ -534,7 +534,7 @@ def contar_nodos():
         return max(1, len([k for k, t in nodos_activos_mundo.items() if (ahora - t) < 600]))
 
 def es_localhost():
-    if request.remote_addr not in ("127.0.0.1", "::1"):
+    if request.remote_addr not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
         return False
     if request.host not in ("127.0.0.1:5000", "localhost:5000"):
         return False
@@ -1333,7 +1333,7 @@ def inicio():
     <div class="app">
         <div class="top-bar">
             <div class="marca"><span class="punto"></span> DUN Wallet</div>
-            <a href="/portal" class="pill">Portal Oficial ↗</a> <a href="http://127.0.0.1:5001" target="dun_mempool" class="pill" style="background:#78350f;color:#fbbf24;">Mempool ↗</a>
+            <a href="/portal" class="pill">Portal Oficial ↗</a> <a href="/mempool" target="dun_mempool" class="pill" style="background:#78350f;color:#fbbf24;">Mempool ↗</a>
         </div>
         <div class="hero">
             <div class="saldo" id="dun">{mi_dun} DUN</div>
@@ -1520,6 +1520,7 @@ def retirar_staking():
         conn = conectar_db()
         try:
             bloqueado, ganancia = sincronizar_premio_usuario_o1(conn, mi_dir)
+            conn.execute("INSERT OR IGNORE INTO estado_staking_global VALUES (1, '0', '0', '0')")
             g = conn.execute("SELECT total_staked FROM estado_staking_global WHERE id = 1").fetchone()
             total_global = Decimal(g["total_staked"])
             if modo == "parcial":
