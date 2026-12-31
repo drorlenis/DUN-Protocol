@@ -762,7 +762,7 @@ def api_minar_movil():
 @app.route("/mempool")
 def pagina_mempool_publica():
     import mempool_dun
-    mempool_dun.DB_PATH = DB_ARCHIVO
+    mempool_dun.DB_PATH = os.environ.get("DB_PATH", "cadena_dun.db")
     mempool_dun._CACHE["t"] = 0
     return mempool_dun.app.test_client().get("/?" + request.query_string.decode()).get_data(as_text=True)
 
