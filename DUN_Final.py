@@ -79,7 +79,7 @@ nodos_activos_mundo = {"127.0.0.1": time.time()}
 ultimo_minado_movil = {}
 historial_api_ip = {}
 fallos_boveda = {"intentos": 0, "bloqueado_hasta": 0}
-TOKEN_CSRF = secrets.token_hex(24)
+TOKEN_CSRF = open(".csrf_dun.key").read().strip() if os.path.exists(".csrf_dun.key") else (open(".csrf_dun.key","w").write(secrets.token_hex(24)) and open(".csrf_dun.key").read().strip())
 RETO_ACTUAL = secrets.token_hex(16)
 
 @app.after_request
