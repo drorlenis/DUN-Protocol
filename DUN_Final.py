@@ -506,8 +506,7 @@ def acreditar_comision_al_pool_o1(conn, comision_dec):
                  (str(indice), str(pendiente)))
 
 def sincronizar_premio_usuario_o1(conn, direccion):
-    conn.execute("INSERT OR IGNORE INTO estado_staking_global VALUES (1, '0', '0', '0')")
-            g = conn.execute("SELECT indice_recompensa_acumulada FROM estado_staking_global WHERE id = 1").fetchone()
+    g = conn.execute("SELECT indice_recompensa_acumulada FROM estado_staking_global WHERE id = 1").fetchone()
     u = conn.execute("SELECT monto_bloqueado, indice_entrada, recompensas_pendientes FROM staking_usuarios WHERE direccion = ?", (direccion,)).fetchone()
     if not u:
         return Decimal("0"), Decimal("0")
@@ -1495,7 +1494,6 @@ def hacer_staking():
         try:
             if monto > obtener_saldo_dec(conn, mi_dir):
                 return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Saldo disponible insuficiente</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>")
-            conn.execute("INSERT OR IGNORE INTO estado_staking_global VALUES (1, '0', '0', '0')")
             g = conn.execute("SELECT indice_recompensa_acumulada, total_staked FROM estado_staking_global WHERE id = 1").fetchone()
             if conn.execute("SELECT 1 FROM staking_usuarios WHERE direccion = ?", (mi_dir,)).fetchone():
                 bloq_actual, _ = sincronizar_premio_usuario_o1(conn, mi_dir)
