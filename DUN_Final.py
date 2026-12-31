@@ -986,6 +986,12 @@ def api_nuevo_bloque():
 
 @app.route("/api/staking_movil", methods=["POST"])
 def api_staking_movil():
+    d = request.get_json(silent=True) or {}
+    conn = conectar_db()
+    try:
+        if Decimal(str(d.get("monto_bloqueado","0"))) > obtener_saldo_dec(conn, str(d.get("direccion",""))) + Decimal(str((conn.execute("SELECT monto_bloqueado FROM staking_usuarios WHERE direccion=?",(str(d.get("direccion","")),)).fetchone() or {"monto_bloqueado":"0"})["monto_bloqueado"])): return {"error":"Saldo insuficiente para staking"}, 400
+    finally:
+        conn.close()
     if not permitir_peticion_api(request.remote_addr, limite_por_min=120):
         return {"error": "Rate limit"}, 429
     datos = request.get_json(silent=True) or {}
