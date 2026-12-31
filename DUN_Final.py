@@ -506,7 +506,8 @@ def acreditar_comision_al_pool_o1(conn, comision_dec):
                  (str(indice), str(pendiente)))
 
 def sincronizar_premio_usuario_o1(conn, direccion):
-    g = conn.execute("SELECT indice_recompensa_acumulada FROM estado_staking_global WHERE id = 1").fetchone()
+    conn.execute("INSERT OR IGNORE INTO estado_staking_global VALUES (1, '0', '0', '0')")
+            g = conn.execute("SELECT indice_recompensa_acumulada FROM estado_staking_global WHERE id = 1").fetchone()
     u = conn.execute("SELECT monto_bloqueado, indice_entrada, recompensas_pendientes FROM staking_usuarios WHERE direccion = ?", (direccion,)).fetchone()
     if not u:
         return Decimal("0"), Decimal("0")
@@ -1015,6 +1016,7 @@ def api_staking_movil():
         try:
             if conn.execute("SELECT 1 FROM transacciones WHERE tx_hash = ?", (f"STK_{tx_nonce}",)).fetchone():
                 return {"error": "Nonce ya usado"}, 409
+            conn.execute("INSERT OR IGNORE INTO estado_staking_global VALUES (1, '0', '0', '0')")
             g = conn.execute("SELECT indice_recompensa_acumulada, total_staked FROM estado_staking_global WHERE id = 1").fetchone()
             if accion == "bloquear":
                 monto = validar_decimal_seguro(monto_str)
@@ -1493,6 +1495,7 @@ def hacer_staking():
         try:
             if monto > obtener_saldo_dec(conn, mi_dir):
                 return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Saldo disponible insuficiente</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>")
+            conn.execute("INSERT OR IGNORE INTO estado_staking_global VALUES (1, '0', '0', '0')")
             g = conn.execute("SELECT indice_recompensa_acumulada, total_staked FROM estado_staking_global WHERE id = 1").fetchone()
             if conn.execute("SELECT 1 FROM staking_usuarios WHERE direccion = ?", (mi_dir,)).fetchone():
                 bloq_actual, _ = sincronizar_premio_usuario_o1(conn, mi_dir)
@@ -1742,7 +1745,7 @@ def reg_alias():
     except Exception:
         registrar_fallo_boveda()
         return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Contrasena Incorrecta</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 403
-    priv_h = datos.get("priv") or datos.get("llave_priv_hex")
+    priv_h = datos.get("priv") or datos.get("priv_hex") or datos.get("llave_priv_hex")
     pub_h = datos.get("pub") or datos.get("llave_pub_hex") or ""
     mensaje_alias = f"ALIAS:{al}:{mi_dir}".encode()
     firma = sign(bytes.fromhex(priv_h), mensaje_alias)
@@ -1820,7 +1823,7 @@ def enviar():
             tx_nonce = secrets.token_hex(16)
             mensaje_canonico = f"{HASH_GENESIS_OFICIAL}:{tx_nonce}:{mi_dir}->{dest}:{str(monto)}:{str(comision)}"
             tx_hash = hashlib.sha256(mensaje_canonico.encode()).hexdigest()
-            priv_h = datos.get("priv") or datos.get("llave_priv_hex")
+            priv_h = datos.get("priv") or datos.get("priv_hex") or datos.get("llave_priv_hex")
             try:
                 firma = sign(bytes.fromhex(priv_h), tx_hash.encode())
                 firma_hex = bytes(firma).hex()
