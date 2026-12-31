@@ -30,6 +30,15 @@ from flask import Flask, request, send_file
 from mnemonic import Mnemonic
 from pqcrypto.sign.ml_dsa_65 import keygen, sign, verify
 
+def verificar_ml_dsa_65(pub_b, msg, sig_b):
+    try:
+        res = verify(pub_b, msg, sig_b)
+        return res is None or bool(res)
+    except Exception:
+        return False
+
+
+
 from waitress import serve
 
 app = Flask(__name__)
@@ -906,7 +915,7 @@ def api_transmitir_tx():
         if len(sig_bytes) >= 2000:
             if derivar_direccion_desde_pub(pub_bytes) != de_dir:
                 return {"error": "La llave publica no pertenece al emisor"}, 403
-            if not verify(pub_bytes, tx_hash.encode(), sig_bytes):
+            if not verificar_ml_dsa_65(pub_bytes, tx_hash.encode(), sig_bytes):
                 return {"error": "Firma poscuantica ML-DSA-65 invalida"}, 400
         elif len(pub_hex) == 130 and pub_hex.startswith("04") and len(sig_hex) == 128:
             pk = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), pub_bytes)
@@ -1021,7 +1030,7 @@ def api_staking_movil():
         if derivar_direccion_desde_pub(pub_b) != direccion:
             return {"error": "Llave publica no corresponde"}, 403
         if len(sig_b) >= 2000:
-            if not verify(pub_b, msg, sig_b):
+            if not verificar_ml_dsa_65(pub_b, msg, sig_b):
                 return {"error": "Firma ML-DSA-65 invalida"}, 400
         elif len(pub_hex) == 130 and pub_hex.startswith("04") and len(sig_hex) == 128:
             pk = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), pub_b)
@@ -1127,7 +1136,7 @@ def api_registrar_alias():
         if len(sig_bytes) >= 2000:
             if derivar_direccion_desde_pub(pub_bytes) != direccion:
                 return {"error": "La llave publica no corresponde a la direccion"}, 403
-            if not verify(pub_bytes, mensaje_alias, sig_bytes):
+            if not verificar_ml_dsa_65(pub_bytes, mensaje_alias, sig_bytes):
                 return {"error": "Firma ML-DSA-65 invalida"}, 400
         elif len(pub_hex) == 130 and pub_hex.startswith("04") and len(sig_hex) == 128:
             pk = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), pub_bytes)
