@@ -991,12 +991,10 @@ def api_nuevo_bloque():
 
 @app.route("/api/staking_movil", methods=["POST"])
 def api_staking_movil():
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=60): return {"error": "Rate limit"}, 429
     d = request.get_json(silent=True) or {}
-    conn = conectar_db()
-    try:
-        if Decimal(str(d.get("monto_bloqueado","0"))) > obtener_saldo_dec(conn, str(d.get("direccion",""))) + Decimal(str((conn.execute("SELECT monto_bloqueado FROM staking_usuarios WHERE direccion=?",(str(d.get("direccion","")),)).fetchone() or {"monto_bloqueado":"0"})["monto_bloqueado"])): return {"error":"Saldo insuficiente para staking"}, 400
-    finally:
-        conn.close()
+    mb_chk = validar_decimal_seguro(d.get("monto_bloqueado", "0"))
+    if mb_chk is None or mb_chk < 0: return {"error": "Monto invalido"}, 400
     if not permitir_peticion_api(request.remote_addr, limite_por_min=120):
         return {"error": "Rate limit"}, 429
     datos = request.get_json(silent=True) or {}
@@ -1095,7 +1093,7 @@ def api_recuperar_alias():
 
 @app.route("/api/registrar_alias", methods=["POST"])
 def api_registrar_alias():
-    if not permitir_peticion_api(request.remote_addr, limite_por_min=1800):
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=60):
         return {"error": "Rate limit"}, 429
     datos = request.get_json(silent=True) or {}
     al = str(datos.get("alias", "")).strip().lower()
