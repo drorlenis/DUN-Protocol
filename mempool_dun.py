@@ -8,7 +8,7 @@ from flask import Flask, request
 from waitress import serve
 
 app = Flask(__name__)
-DB_PATH = "cadena_dun.db"
+DB_PATH = os.environ.get("DB_PATH", "cadena_dun.db")
 
 _CACHE={"t":0,"d":None}
 def consultar_db():
@@ -240,12 +240,12 @@ def explorer_completo():
         footer {{ text-align: center; padding: 30px 16px; color: #64748b; font-size: 12px; margin-top: 40px; border-top: 1px solid #1e293b; }}
     </style></head><body>
     <div class="nav">
-        <a href="/?tab=explorador" class="brand"><span class="dot"></span> DUN EXPLORER</a>
+        <a href="?tab=explorador" class="brand"><span class="dot"></span> DUN EXPLORER</a>
         <div class="tabs">
-            <a href="/?tab=explorador" class="tab {'act' if tab=='explorador' else ''}">Explorador</a>
-            <a href="/?tab=minado" class="tab {'act' if tab=='minado' else ''}">Panel de Minado</a>
-            <a href="/?tab=staking" class="tab {'act' if tab=='staking' else ''}">Staking & Red</a>
-            <a href="/?tab=aprende" class="tab {'act' if tab=='aprende' else ''}">Aprende</a>
+            <a href="?tab=explorador" class="tab {'act' if tab=='explorador' else ''}">Explorador</a>
+            <a href="?tab=minado" class="tab {'act' if tab=='minado' else ''}">Panel de Minado</a>
+            <a href="?tab=staking" class="tab {'act' if tab=='staking' else ''}">Staking & Red</a>
+            <a href="?tab=aprende" class="tab {'act' if tab=='aprende' else ''}">Aprende</a>
         </div>
         <form class="search-form" method="get">
             <input type="hidden" name="tab" value="{html.escape(tab)}">
