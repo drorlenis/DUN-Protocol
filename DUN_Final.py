@@ -425,7 +425,7 @@ sincronizar_arranque_inicial()
 
 def difundir_bloque_a_pares(bloque_dict):
     def _enviar_bg():
-        for url in cargar_pares():
+        for url in list(dict.fromkeys(["https://dun-protocol.onrender.com"] + cargar_pares())):
             try:
                 requests.post(f"{url}/api/nuevo_bloque", json=bloque_dict, timeout=12, headers={"User-Agent":"Mozilla/5.0","Origin":"https://dinerouniversal.org"}, allow_redirects=False)
             except Exception:
@@ -434,7 +434,7 @@ def difundir_bloque_a_pares(bloque_dict):
 
 def difundir_alias_a_pares(payload_alias):
     def _enviar_bg():
-        for url in cargar_pares():
+        for url in list(dict.fromkeys(["https://dun-protocol.onrender.com"] + cargar_pares())):
             try:
                 requests.post(f"{url}/api/registrar_alias", json=payload_alias, timeout=12, headers={"User-Agent":"Mozilla/5.0","Origin":"https://dinerouniversal.org"}, allow_redirects=False)
             except Exception:
@@ -443,7 +443,7 @@ def difundir_alias_a_pares(payload_alias):
 
 def difundir_tx_a_pares(payload_tx):
     def _enviar_bg():
-        for url in cargar_pares():
+        for url in list(dict.fromkeys(["https://dun-protocol.onrender.com"] + cargar_pares())):
             try:
                 requests.post(f"{url}/api/transmitir_tx", json=payload_tx, timeout=12, headers={"User-Agent":"Mozilla/5.0","Origin":"https://dinerouniversal.org"}, allow_redirects=False)
             except Exception:
@@ -1515,7 +1515,10 @@ def hacer_staking():
             else:
                 conn.execute("INSERT INTO staking_usuarios VALUES (?, ?, ?, '0')", (mi_dir, str(monto), g["indice_recompensa_acumulada"]))
             conn.execute("UPDATE estado_staking_global SET total_staked = ? WHERE id = 1", (str(Decimal(g["total_staked"]) + monto),))
+            row_s = conn.execute("SELECT monto_bloqueado FROM staking_usuarios WHERE direccion=?", (mi_dir,)).fetchone()
+            mb_nuevo = row_s["monto_bloqueado"] if row_s else "0"
             conn.commit()
+            threading.Thread(target=lambda: [requests.post(u+"/api/staking_movil", json={"direccion":mi_dir,"monto_bloqueado":mb_nuevo}, timeout=8, headers={"Origin":"https://dinerouniversal.org"}) for u in list(dict.fromkeys(["https://dun-protocol.onrender.com"]+cargar_pares()))], daemon=True).start()
         finally:
             conn.close()
     return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#a78bfa;'>{fmt_dun(monto)} DUN en Staking!</h2><p style='color:#94a3b8;font-size:13px;'>Retiro libre parcial o total en cualquier segundo.</p><a href='/'><button class='btn'>LISTO</button></a></div></div>")
