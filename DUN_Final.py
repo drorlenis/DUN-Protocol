@@ -484,7 +484,7 @@ def sincronizar_con_pares():
             ult_hash = blks[-1]['hash']
             row_loc = conn.execute('SELECT hash FROM bloques WHERE indice=?', (ult_idx,)).fetchone()
             hash_loc_en_punta = row_loc[0] if row_loc else None
-            if len(blks) != alt_loc or hash_loc_en_punta != ult_hash:
+            if len(blks) > alt_loc or (len(blks) == alt_loc and hash_loc_en_punta != ult_hash):
                 conn.execute('DELETE FROM bloques')
                 for b in blks:
                     conn.execute('INSERT OR REPLACE INTO bloques (indice,hash_anterior,hash,timestamp,carril,dificultad,nonce,recompensa,comisiones_dun,minero) VALUES (?,?,?,?,?,?,?,?,?,?)', (b['indice'], b['hash_anterior'], b['hash'], b['timestamp'], b['carril'], b['dificultad'], b['nonce'], b['recompensa'], b['comisiones_dun'], b['minero']))
