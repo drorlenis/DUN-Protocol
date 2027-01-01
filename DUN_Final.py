@@ -66,6 +66,8 @@ ARCHIVO_PARES = "pares_dun.json"
 # Lista abierta de nodos semilla (IPs publicas o direcciones .onion gratuitas de Tor)
 NODOS_SEMILLA_DUN = ["https://dun-protocol.onrender.com"]
 HASH_GENESIS_OFICIAL = "000e025e89d573a4863ec74c0c471a3635e9dc85d7e89637efd42b9c2acea32c"
+CEDULA_FUNDADOR_GENESIS = "DUN1_eb3179c4edbeaef7f03fb67c432b13df"
+ALIAS_FUNDADOR_GENESIS = "@dinerouniversal"
 
 # Reglas monetarias inmutables del protocolo DUN
 MAX_SUMINISTRO_DUN = Decimal("21000000")
@@ -1061,6 +1063,7 @@ def api_staking_movil():
             if conn.execute("SELECT 1 FROM transacciones WHERE tx_hash = ?", (f"STK_{tx_nonce}",)).fetchone():
                 return {"error": "Nonce ya usado"}, 409
             conn.execute("INSERT OR IGNORE INTO estado_staking_global VALUES (1, '0', '0', '0')")
+        conn.execute("INSERT OR IGNORE INTO alias_directorio VALUES (?, ?, '')", (ALIAS_FUNDADOR_GENESIS, CEDULA_FUNDADOR_GENESIS))
             g = conn.execute("SELECT indice_recompensa_acumulada, total_staked FROM estado_staking_global WHERE id = 1").fetchone()
             if accion == "bloquear":
                 monto = validar_decimal_seguro(monto_str)
@@ -1362,7 +1365,7 @@ def inicio():
         </div>
 
         <div id="p-llaves" class="panel">
-<div style="background:linear-gradient(135deg,#0f172a,#1e1b4b);border:1px solid #4c1d95;border-radius:14px;padding:12px;margin-bottom:14px;"><div style="font-size:11px;font-weight:800;color:#fbbf24;letter-spacing:.5px;">SELLO CRIPTOGRAFICO UNICO DEL NODO (ML-DSA-65)</div><div style="font-size:11px;color:#cbd5e1;margin-top:4px;">1. Direccion: <b>{mi_dir[:16]}...</b> &bull; 2. Alias: <b style="color:#38bdf8">{mi_alias or "Sin registrar"}</b><br>3. Semilla 24 Palabras + 4. Archivo .enc + Contrasena ligados criptograficamente.</div></div>
+<div style="background:linear-gradient(135deg,#0f172a,#1e1b4b);border:1px solid #4c1d95;border-radius:14px;padding:12px;margin-bottom:14px;"><div style="font-size:11px;font-weight:800;color:#fbbf24;letter-spacing:.5px;">CEDULA CRIPTOGRAFICA FUNDADORA GENESIS #0 (ML-DSA-65)</div><div style="font-size:11px;color:#cbd5e1;margin-top:4px;">1. Direccion: <b>{mi_dir[:16]}...</b> &bull; 2. Alias: <b style="color:#38bdf8">{mi_alias or "Sin registrar"}</b><br>3. Semilla 24 Palabras + 4. Archivo .enc + Contrasena ligados criptograficamente.</div></div>
             {alias_bloque_html}
             <div class="titulo" style="color:#fbbf24;">Ver 24 Palabras Secretas</div>
             <form action="/semilla" method="post">
@@ -1914,7 +1917,7 @@ def api_reemplazar_cadena_larga():
     data = request.get_json(silent=True) or {}
     blks = data.get("bloques", [])
     if not isinstance(blks, list) or len(blks) == 0: return {"error":"Vacio"}, 400
-    if blks[0].get("hash") != HASH_GENESIS_OFICIAL: return {"error":"Genesis invalido"}, 400
+    if blks[0].get("hash") != HASH_GENESIS_OFICIAL or (len(blks) > 1 and blks[1].get("minero") != CEDULA_FUNDADOR_GENESIS): return {"error":"Linaje Genesis Fundador invalido"}, 400
     for k in range(1, len(blks)):
         b = blks[k]
         h_calc = calcular_hash_bloque_pq(int(b["indice"]), str(b["minero"]), str(b["carril"]), str(b["recompensa"]), str(b["hash_anterior"]), str(b["nonce"]))
