@@ -931,7 +931,7 @@ def subir_respaldo_alias_web():
     try:
         datos = descifrar_boveda_compat(pwd, meta)
         conn = conectar_db()
-        row = conn.execute("SELECT alias FROM alias_directorio WHERE direccion = ?", (mi_dir,)).fetchone()
+        row = conn.execute("SELECT alias FROM alias_directorio WHERE direccion = ? AND alias NOT LIKE '@s_%'", (mi_dir,)).fetchone()
         conn.close()
         if not row: return "Primero registra un @alias arriba", 400
         al = row["alias"]
@@ -1328,7 +1328,7 @@ def inicio():
         circulante = fmt_dun(suministro_total_dec(conn))
         dificultad = calcular_dificultad(conn)
         mi_dun = fmt_dun(obtener_saldo_dec(conn, mi_dir))
-        row_al = conn.execute("SELECT alias FROM alias_directorio WHERE direccion = ?", (mi_dir,)).fetchone()
+        row_al = conn.execute("SELECT alias FROM alias_directorio WHERE direccion = ? AND alias NOT LIKE '@s_%'", (mi_dir,)).fetchone()
         mi_alias = html.escape(row_al["alias"]) if row_al else None
 
         mi_staked_dec, mis_premios_dec = (Decimal("0"), Decimal("0"))
@@ -1781,7 +1781,7 @@ def portal():
                 dir_b = r["direccion"] if r else ""
             else:
                 dir_b = request.args.get("q", "").strip()
-                r = conn_b.execute("SELECT alias FROM alias_directorio WHERE direccion = ?", (dir_b,)).fetchone()
+                r = conn_b.execute("SELECT alias FROM alias_directorio WHERE direccion = ? AND alias NOT LIKE '@s_%'", (dir_b,)).fetchone()
                 if r:
                     al_b = r["alias"]
             if es_direccion_valida(dir_b):
