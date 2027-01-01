@@ -1298,6 +1298,264 @@ def inicio():
         </div>"""
         return HTML_BASE.replace("__CONTENIDO__", form)
 
+    with open(ARCHIVO_BOVEDA, "r") as f:
+        meta = json.load(f)
+    mi_dir = meta["direccion_publica"]
+
+    conn = conectar_db()
+    try:
+        altura = conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
+        circulante = fmt_dun(suministro_total_dec(conn))
+        dificultad = calcular_dificultad(conn)
+        mi_dun = fmt_dun(obtener_saldo_dec(conn, mi_dir))
+        row_al = conn.execute("SELECT alias FROM alias_directorio WHERE direccion = ?", (mi_dir,)).fetchone()
+        mi_alias = html.escape(row_al["alias"]) if row_al else None
+
+        mi_staked_dec, mis_premios_dec = (Decimal("0"), Decimal("0"))
+        if conn.execute("SELECT 1 FROM staking_usuarios WHERE direccion = ? AND CAST(monto_bloqueado AS REAL) > 0", (mi_dir,)).fetchone():
+            mi_staked_dec, mis_premios_dec = sincronizar_premio_usuario_o1(conn, mi_dir)
+            conn.commit()
+        g_stk = conn.execute("SELECT total_staked FROM estado_staking_global WHERE id = 1").fetchone()
+        total_red_staked = fmt_dun(g_stk["total_staked"]) if g_stk else "0"
+
+        retenidos = conn.execute("SELECT * FROM pagos_protegidos WHERE (de = ? OR para = ?) AND estado = 'RETENIDO'", (mi_dir, mi_dir)).fetchall()
+        ultimos = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 8").fetchall()
+    finally:
+        conn.close()
+
+    movs = "".join([
+        f"<div class='fila'><div><b>Bloque #{b['indice']}</b><br><span style='font-size:11px;color:#64748b;'>Carril {html.escape(str(b['carril']))} • Dif {b['dificultad']}</span></div><div style='color:#10b981;font-weight:700;'>+{fmt_dun(b['recompensa'])} DUN</div></div>"
+        for b in ultimos
+    ])
+
+    escrow_html = ""
+    if es_localhost() and retenidos:
+        items_escrow = ""
+        for p in retenidos:
+            if p["de"] == mi_dir:
+                items_escrow += f"""
+                <div class="fila">
+                    <div><b style="color:#fbbf24;">Enviado con PIN: {fmt_dun(p['dun'])} DUN</b><br><span style="font-size:11px;color:#94a3b8;">Para: {html.escape(p['para'][:14])}... (Caduca 24h)</span></div>
+                    <form action="/cancelar_pin" method="post" style="margin:0;">
+                        <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
+                        <input type="hidden" name="id_pago" value="{html.escape(p['id'])}">
+                        <button type="submit" class="rojo">Cancelar</button>
+                    </form>
+                </div>"""
+            elif p["para"] == mi_dir:
+                intentos_rest = max(0, 3 - p["intentos_fallidos"])
+                items_escrow += f"""
+                <div class="fila">
+                    <div><b style="color:#10b981;">Por Cobrar: +{fmt_dun(p['dun'])} DUN</b><br><span style="font-size:11px;color:#94a3b8;">Intentos PIN restantes: {intentos_rest}</span></div>
+                    <form action="/reclamar_pin" method="post" style="margin:0;display:flex;gap:5px;">
+                        <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
+                        <input type="hidden" name="id_pago" value="{html.escape(p['id'])}">
+                        <input name="pin_ingresado" placeholder="PIN" maxlength="4" required style="width:65px;padding:6px;margin:0;">
+                        <button type="submit" class="rojo" style="background:#10b981;">Cobrar</button>
+                    </form>
+                </div>"""
+        escrow_html = f"<div class='card' style='border-color:#f59e0b;'><div class='titulo' style='color:#fbbf24;'>Pagos Protegidos con PIN</div>{items_escrow}</div>"
+
+    local_html = ""
+    if es_localhost():
+        retiro_html = ""
+        if mi_staked_dec > 0 or mis_premios_dec > 0:
+            total_retirable = fmt_dun(mi_staked_dec + mis_premios_dec)
+            retiro_html = f"""
+            <hr style="border-color:#1e293b;margin:14px 0;">
+            <div class="titulo" style="color:#10b981;">Retiro Libre Cuando Quieras (Parcial o Total)</div>
+            <form action="/retirar_staking" method="post">
+                <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
+                <input id="input-ret" name="monto_retiro" type="number" step="0.00000001" placeholder="Monto a retirar (Max: {fmt_dun(mi_staked_dec)} DUN)">
+                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px;"><button type="button" onclick="setPctRet(0.25)" style="background:#1e293b;color:#10b981;border:1px solid #065f46;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">25%</button><button type="button" onclick="setPctRet(0.50)" style="background:#1e293b;color:#10b981;border:1px solid #065f46;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">50%</button><button type="button" onclick="setPctRet(0.75)" style="background:#1e293b;color:#10b981;border:1px solid #065f46;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">75%</button><button type="button" onclick="setPctRet(1.00)" style="background:#1e293b;color:#10b981;border:1px solid #065f46;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">100%</button></div>
+                <input name="password" type="password" placeholder="Contrasena de Boveda (Firma ML-DSA-65)" required>
+                <button type="submit" name="modo" value="parcial" class="btn verde" style="margin-bottom:8px;">RETIRAR MONTO + COBRAR GANANCIAS</button>
+                <button type="submit" name="modo" value="todo" class="btn" style="background:#334155;">RETIRAR TODO ({total_retirable} DUN)</button>
+            </form>"""
+
+        alias_bloque_html = ""
+        if not mi_alias:
+            alias_bloque_html = f"""
+            <div class="titulo">Registrar @Alias Unico e Irrepetible</div>
+            <form action="/alias" method="post">
+                <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
+                <input name="alias" maxlength="21" placeholder="Ej: @dinerouniversal" required>
+                <input name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="Tu contrasena de boveda (para firmar)" required>
+                <button type="submit" class="btn">FIRMAR Y RECLAMAR USUARIO UNICO</button>
+            </form>
+            <hr style="border-color:#1e293b;margin:14px 0;">"""
+        else:
+            alias_bloque_html = f"""
+            <div style="background:#0b0e14;padding:10px;border-radius:12px;margin-bottom:14px;text-align:center;border:1px solid #1e293b;">
+                <span style="font-size:11px;color:#94a3b8;">Usuario Unico Verificado:</span><br>
+                <b style="color:#38bdf8;font-size:15px;">{mi_alias}</b>
+            </div>"""
+
+        local_html = f"""
+        <div id="p-enviar" class="panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <span class="titulo" style="margin:0;">Enviar DUN</span>
+                <span style="font-size:12px;color:#10b981;font-weight:700;">Disponible: <span id="disp-enviar">{mi_dun}</span> DUN</span>
+            </div>
+            <form action="/enviar" method="post">
+                <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
+                <input name="destino" placeholder="@alias o direccion DUN1_..." required>
+                <div style="display:flex;gap:8px;margin-bottom:10px;">
+                    <input id="input-monto" name="monto" type="number" step="0.00000001" placeholder="Cantidad DUN" required style="margin:0;flex:1;">
+                    <button type="button" onclick="ponerMax()" style="background:#1e293b;color:#38bdf8;border:1px solid #38bdf8;border-radius:14px;padding:0 14px;font-weight:800;font-size:12px;cursor:pointer;">MAX</button>
+                </div>
+                <div id="preview-fee" style="font-size:11px;color:#94a3b8;margin-bottom:10px;">Comision de red: 0.01% (min 0.00001 DUN)</div>
+                <input name="pin" maxlength="4" placeholder="PIN 4 digitos (Opcional)">
+                <input name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="Contrasena maestra" required>
+                <button type="submit" class="btn verde">ENVIAR PAGO INSTANTANEO</button>
+            </form>
+        </div>
+
+        <div id="p-staking" class="panel">
+            <div class="titulo" style="color:#a78bfa;">Staking Libre Cero-Inflacion</div>
+            <p style="font-size:12px;color:#94a3b8;margin-top:0;">Gana el <b>100% de las comisiones reales (0.01%)</b> de cada transaccion. Sin candados de tiempo: <b>retira parcial o totalmente cuando desees</b>.</p>
+            <div class="stat-grid">
+                <div class="stat-box">
+                    <div style="font-size:11px;color:#94a3b8;">Tu Staking Activo</div>
+                    <div style="font-size:18px;font-weight:800;color:#a78bfa;">{fmt_dun(mi_staked_dec)} DUN</div>
+                </div>
+                <div class="stat-box">
+                    <div style="font-size:11px;color:#94a3b8;">Ganado por Fees</div>
+                    <div style="font-size:18px;font-weight:800;color:#10b981;">+{fmt_dun(mis_premios_dec)} DUN</div>
+                </div>
+            </div>
+            <form action="/hacer_staking" method="post">
+                <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
+                <input id="input-stk" name="monto_stk" type="number" step="0.00000001" placeholder="Cantidad a depositar (Minimo 1 DUN)" required>
+                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px;">
+                    <button type="button" onclick="setPctStk(0.25)" style="background:#1e293b;color:#a78bfa;border:1px solid #4c1d95;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">25%</button>
+                    <button type="button" onclick="setPctStk(0.50)" style="background:#1e293b;color:#a78bfa;border:1px solid #4c1d95;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">50%</button>
+                    <button type="button" onclick="setPctStk(0.75)" style="background:#1e293b;color:#a78bfa;border:1px solid #4c1d95;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">75%</button>
+                    <button type="button" onclick="setPctStk(1.00)" style="background:#1e293b;color:#a78bfa;border:1px solid #4c1d95;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">100%</button>
+                </div>
+                <input name="password" type="password" placeholder="Contrasena de Boveda (Firma ML-DSA-65)" required>
+                <button type="submit" class="btn morado">DEPOSITAR EN STAKING</button>
+            </form>
+            {retiro_html}
+            <div style="font-size:11px;color:#64748b;text-align:center;margin-top:10px;">Pool Global Activo: {total_red_staked} DUN</div>
+        </div>
+
+        <div id="p-llaves" class="panel">
+<div style="background:linear-gradient(135deg,#0f172a,#1e1b4b);border:1px solid #4c1d95;border-radius:14px;padding:12px;margin-bottom:14px;"><div style="font-size:11px;font-weight:800;color:#fbbf24;letter-spacing:.5px;">CEDULA CRIPTOGRAFICA FUNDADORA GENESIS #0 (ML-DSA-65)</div><div style="font-size:11px;color:#cbd5e1;margin-top:4px;">1. Direccion: <b>{mi_dir[:16]}...</b> &bull; 2. Alias: <b style="color:#38bdf8">{mi_alias or "Sin registrar"}</b><br>3. Semilla 24 Palabras + 4. Archivo .enc + Contrasena ligados criptograficamente.</div></div>
+            {alias_bloque_html}
+            <div class="titulo" style="color:#fbbf24;">Ver 24 Palabras Secretas</div>
+            <form action="/semilla" method="post">
+                <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
+                <input name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="Contrasena maestra" required>
+                <button type="submit" class="btn ambar">REVELAR 24 PALABRAS</button>
+            </form>
+            <hr style="border-color:#1e293b;margin:14px 0;">
+            <a href="/respaldar_boveda"><button type="button" class="btn" style="background:#334155;">⬇ DESCARGAR COPIA BOVEDA (.ENC)</button></a><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#38bdf8;margin:6px 0;">1. Restaurar con @Alias + Contrasena</h3><form action="/restaurar_alias" method="post"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="alias" type="text" maxlength="32" placeholder="Tu @Alias (ej: @juan)" required><input name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="Contrasena maestra" required><button type="submit" class="btn" style="background:#2563eb;">RESTAURAR DESDE LA RED</button></form><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#10b981;margin:6px 0;">2. Subir Copia de Boveda (.ENC)</h3><form action="/subir_boveda" method="post" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="archivo_enc" type="file" accept=".enc,.json" required><button type="submit" class="btn" style="background:#059669;">CARGAR ARCHIVO .ENC</button></form><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#fbbf24;margin:6px 0;">3. Restaurar con 24 Palabras Secretas</h3><form action="/restaurar_semilla" method="post"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="semilla" type="text" maxlength="512" placeholder="Pega tus 24 palabras separadas por espacio" required><input name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="Nueva contrasena maestra" required><button type="submit" class="btn ambar">RESTAURAR CON 24 PALABRAS</button></form>
+        </div>"""
+
+    alias_display = mi_alias if mi_alias else "Sin @alias registrado"
+
+    cuerpo = f"""
+    <div class="app">
+        <div class="top-bar">
+            <div class="marca"><span class="punto"></span> DUN Wallet</div>
+            <a href="/portal" class="pill">Portal Oficial ↗</a> <a href="/mempool" target="dun_mempool" class="pill" style="background:#78350f;color:#fbbf24;">Mempool ↗</a> <form method="post" action="/apagar_nodo" style="display:inline;margin:0;"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><button type="submit" class="pill" style="background:#dc2626;color:#fff;border:none;cursor:pointer;">Apagar Nodo</button></form>
+        </div>
+        <div class="hero">
+            <div class="saldo" id="dun">{mi_dun} DUN</div>
+            <div class="sub">$0.00 DolarDUN • Staking: {fmt_dun(mi_staked_dec)} DUN</div>
+            <div class="alias">{alias_display}</div>
+        </div>
+        <div class="acciones">
+            {"<div class='act' onclick=\"ver('p-enviar')\"><div class='btn-c'>↑</div><span>Enviar</span></div>" if es_localhost() else ""}
+            <div class="act" onclick="ver('p-recibir')"><div class='btn-c'>↓</div><span>Recibir</span></div>
+            <div class="act" onclick="ver('p-minar')"><div class='btn-c'>⚡</div><span>Minar</span></div>
+            {"<div class='act' onclick=\"ver('p-staking')\"><div class='btn-c'>💎</div><span>Staking</span></div>" if es_localhost() else ""}
+            {"<div class='act' onclick=\"ver('p-llaves')\"><div class='btn-c'>🛡️</div><span>Llaves</span></div>" if es_localhost() else ""}
+        </div>
+        {local_html}
+        {escrow_html}
+        <div id="p-recibir" class="panel" style="text-align:center;">
+            <div class="titulo">Tu Direccion Publica</div>
+            <div style="background:#fff;padding:12px;border-radius:16px;display:inline-block;margin:10px 0;"><img width="170" height="170" src="/qr?texto={html.escape(mi_dir)}"></div>
+            <div class="dir-box">{html.escape(mi_dir)}</div>
+            <button class="btn" onclick="navigator.clipboard.writeText('{html.escape(mi_dir)}');alert('Copiado')">COPIAR DIRECCION</button>
+        </div>
+        <div id="p-minar" class="panel" style="display:block;">
+            <div class="titulo">Mineria Activa ({contar_nodos()} Nodos)</div>
+            <select id="carril">
+                <option value="PC">Nodo Completo PC (100% = 50 DUN)</option>
+            </select>
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:#64748b;margin-bottom:8px;">
+                <span id="blk">Bloque #{altura} (Dif {dificultad})</span>
+                <span id="circ">{circulante} / 21M DUN</span>
+            </div>
+            <div class="status" id="estado">Listo para minar...</div>
+        </div>
+        <div class="card">
+            <div class="titulo">Ultimos Bloques Sellados</div>
+            <div id="movs">{movs}</div>
+        </div>
+    </div>
+    <script>
+        var saldoActualNum = parseFloat("{mi_dun}") || 0;
+function setPctRet(p){{var el=document.getElementById("input-ret");if(el)el.value=(parseFloat("{fmt_dun(mi_staked_dec)}")*p).toFixed(8);}}setInterval(function(){{fetch("/api/estado_red?t="+Date.now(),{{cache:"no-store"}}).then(r=>r.json()).then(d=>{{var b=document.getElementById("mp-live-box");if(b)b.innerText=(d.tx_pendientes||0)+" TXs en mempool | Bloque #"+d.altura+" | Suministro: "+d.suministro_circulante+" DUN";}}).catch(()=>{{}});}},5000);
+        function setPctStk(pct) {{
+            if (saldoActualNum <= 0) {{
+                document.getElementById('input-stk').value = "0";
+                return;
+            }}
+            var val = (saldoActualNum * pct).toFixed(8).replace(/\\.?0+$/, "");
+            document.getElementById('input-stk').value = val;
+        }}
+        function ponerMax() {{
+            if (saldoActualNum <= 0.00001) {{
+                document.getElementById('input-monto').value = "0";
+                return;
+            }}
+            var fee = Math.max(saldoActualNum * 0.0001, 0.00001);
+            var maxEnvio = Math.max(0, saldoActualNum - fee);
+            document.getElementById('input-monto').value = maxEnvio.toFixed(8).replace(/\\.?0+$/, "");
+            document.getElementById('preview-fee').innerText = "Comision exacta incluida: " + fee.toFixed(8).replace(/\\.?0+$/, "") + " DUN";
+        }}
+        function ver(id) {{
+            ['p-enviar','p-recibir','p-minar','p-staking','p-llaves'].forEach(x => {{
+                var el = document.getElementById(x);
+                if (el) el.style.display = (x === id && el.style.display !== 'block') ? 'block' : 'none';
+            }});
+        }}
+        var minandoAhora = false;
+        async function cicloMinado() {{
+            if (minandoAhora) return;
+            minandoAhora = true;
+            var carril = document.getElementById('carril').value;
+            try {{
+                var res = await fetch('/minar_auto?carril=' + carril);
+                var data = await res.json();
+                if (data.ok) {{
+                    document.getElementById('dun').innerText = data.dun + ' DUN';
+                    saldoActualNum = parseFloat(data.dun) || 0;
+                    var de = document.getElementById('disp-enviar');
+                    if (de) de.innerText = data.dun;
+                    document.getElementById('blk').innerText = 'Bloque #' + data.altura + ' (Dif ' + data.dif + ')';
+                    document.getElementById('circ').innerText = data.circ + ' / 21M DUN';
+                    document.getElementById('estado').innerText = 'Bloque #' + (data.altura - 1) + ' minado (+' + data.ganado + ' DUN)!';
+                    document.getElementById('movs').innerHTML = data.html_movs;
+                }} else {{
+                    document.getElementById('estado').innerText = data.msg;
+                }}
+            }} catch (e) {{
+                document.getElementById('estado').innerText = 'Sincronizando...';
+            }} finally {{
+                minandoAhora = false;
+            }}
+        }}
+        setTimeout(cicloMinado, 2000);
+        setInterval(cicloMinado, 6000);
+    function calcUsdPc(v){{const t=parseFloat(document.getElementById("pc-tasa-usd").innerText||"0");const inp=document.getElementById("pc-dun-in");if(inp&&t>0&&parseFloat(v)>0)inp.value=(parseFloat(v)/t).toFixed(4);}}fetch("/api/precio_dun").then(r=>r.json()).then(d=>{{const el=document.getElementById("pc-tasa-usd");if(el&&d.precio_usd)el.innerText=d.precio_usd;}}).catch(()=>{{}});
+</script>"""
+    return HTML_BASE.replace("__CONTENIDO__", cuerpo)
+
 @app.route("/cancelar_pin", methods=["POST"])
 def cancelar_pin():
     if not es_localhost() or not validar_csrf():
