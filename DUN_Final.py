@@ -352,6 +352,8 @@ def verificar_firma_tx_remota(t):
 def verificar_lista_bloques(bloques):
     if not bloques or bloques[0]["hash"] != HASH_GENESIS_OFICIAL:
         return False
+    if len(bloques) > 175 and not str(bloques[175].get("hash","")).startswith("00063c55c0"):
+        return False
     suministro_acum = Decimal("50")
     ahora_limite = time.time() + 15
     for i in range(1, len(bloques)):
@@ -1197,6 +1199,8 @@ def api_registrar_alias():
                         conn.commit()
                     return {"ok": True, "alias": al, "msg": "Identidad y respaldo cifrado vinculados"}
                 return {"error": "Alias ocupado o esta wallet ya tiene una identidad unica permanente"}, 409
+            if not al.startswith("@s_") and obtener_saldo_dec(conn, direccion) <= Decimal("0") and not conn.execute("SELECT 1 FROM staking_usuarios WHERE direccion = ? AND CAST(monto_bloqueado AS REAL) > 0", (direccion,)).fetchone():
+                return {"error": "Necesitas saldo > 0 DUN para registrar un @alias publico (Anti-Bot)"}, 403
             conn.execute("INSERT INTO alias_directorio (alias, direccion, boveda_cifrada) VALUES (?, ?, ?)", (al, direccion, bov_cif))
             conn.commit()
         finally:
@@ -1965,7 +1969,9 @@ def api_reemplazar_cadena_larga():
                 for t in txs_rem:
                     conn.execute("INSERT OR REPLACE INTO transacciones (id,bloque_indice,de,para,dun,comision_dun,firma_pq,tx_hash) VALUES (?,?,?,?,?,?,?,?)", (t.get("id"),int(t.get("bloque_indice",-1)),str(t.get("de","")),str(t.get("para","")),str(t.get("dun",t.get("monto","0"))),str(t.get("comision_dun","0")),str(t.get("firma_pq","")),str(t.get("tx_hash",""))))
             for a in als_rem:
-                conn.execute("INSERT OR REPLACE INTO alias_directorio (alias,direccion,boveda_cifrada) VALUES (?,?,?)", (a.get("alias"),a.get("direccion"),a.get("boveda_cifrada","")))
+                conn.execute("INSERT OR IGNORE INTO alias_directorio (alias,direccion,boveda_cifrada) VALUES (?,?,?)", (a.get("alias"),a.get("direccion"),a.get("boveda_cifrada","")))
+                if a.get("boveda_cifrada"):
+                    conn.execute("UPDATE alias_directorio SET boveda_cifrada = ? WHERE alias = ? AND direccion = ? AND (boveda_cifrada IS NULL OR boveda_cifrada = '')", (a.get("boveda_cifrada"),a.get("alias"),a.get("direccion")))
             if stk_rem:
                 conn.execute("DELETE FROM staking_usuarios")
                 for su in stk_rem:
