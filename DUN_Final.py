@@ -340,7 +340,7 @@ def verificar_firma_tx_remota(t):
         if len(sig_bytes) >= 2000:
             if derivar_direccion_desde_pub(pub_bytes) != de_dir:
                 return False
-            return bool(verify(pub_bytes, tx_hash.encode(), sig_bytes))
+            return bool(verificar_ml_dsa_65(pub_bytes, tx_hash.encode(), sig_bytes))
         elif len(pub_hex) == 130 and pub_hex.startswith("04") and len(sig_hex) == 128:
             pk = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), pub_bytes)
             pk.verify(encode_dss_signature(int(sig_hex[:64], 16), int(sig_hex[64:], 16)), tx_hash.encode(), ec.ECDSA(hashes.SHA256()))
