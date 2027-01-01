@@ -262,7 +262,7 @@ def inicializar_db():
         )""")
         c.execute("CREATE INDEX IF NOT EXISTS idx_mempool ON transacciones(bloque_indice)")
         c.execute("""CREATE TABLE IF NOT EXISTS alias_directorio (
-            alias TEXT PRIMARY KEY, direccion TEXT UNIQUE
+            alias TEXT PRIMARY KEY, direccion TEXT
         )""")
         c.execute("""CREATE TABLE IF NOT EXISTS pagos_protegidos (
             id TEXT PRIMARY KEY, de TEXT, para TEXT, dun TEXT,
