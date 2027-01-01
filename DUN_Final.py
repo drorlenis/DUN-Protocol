@@ -826,6 +826,30 @@ def api_precio_dun():
     px = os.environ.get("PRECIO_DUN_USD", "0.00")
     return {"ok": True, "precio_usd": px, "moneda": "DolarDUN"}
 
+def sincronizar_estado_inmediato():
+    try:
+        d = chr(46)
+        req = urllib.request.Request("https://dun-protocol"+d+"onrender"+d+"com/api/cadena_completa", headers={"User-Agent":"Mozilla/5.0","Origin":"https://dinerouniversal.org"})
+        data = json.loads(urllib.request.urlopen(req, timeout=12).read().decode())
+        conn = conectar_db()
+        try:
+            for b in data.get("bloques",[]):
+                conn.execute("INSERT OR IGNORE INTO bloques (indice,hash_anterior,hash,timestamp,carril,dificultad,nonce,recompensa,comisiones_dun,minero) VALUES (?,?,?,?,?,?,?,?,?,?)", (b["indice"],b["hash_anterior"],b["hash"],b["timestamp"],b["carril"],b["dificultad"],b["nonce"],b["recompensa"],b["comisiones_dun"],b["minero"]))
+            for tx in (data.get("transacciones",[])+data.get("mempool",[])):
+                conn.execute("INSERT OR REPLACE INTO transacciones (id,bloque_indice,de,para,dun,comision_dun,firma_pq,tx_hash) VALUES (?,?,?,?,?,?,?,?)", (tx.get("id"),tx.get("bloque_indice",-1),tx.get("de",""),tx.get("para",""),tx.get("dun",tx.get("monto","0")),tx.get("comision_dun","0"),tx.get("firma_pq",""),tx.get("tx_hash","")))
+            for al in data.get("alias",[]):
+                conn.execute("INSERT OR REPLACE INTO alias_directorio (alias,direccion,boveda_cifrada) VALUES (?,?,?)", (al.get("alias"),al.get("direccion"),al.get("boveda_cifrada","")))
+            for st in data.get("staking",[]):
+                conn.execute("INSERT OR REPLACE INTO staking_usuarios (direccion,monto_bloqueado,indice_entrada,recompensas_pendientes) VALUES (?,?,?,?)", (st.get("direccion"),st.get("monto_bloqueado","0"),st.get("indice_entrada","0"),st.get("recompensas_pendientes","0")))
+            stkg = data.get("staking_global",{})
+            if stkg:
+                conn.execute("INSERT OR REPLACE INTO estado_staking_global (id,total_staked,indice_recompensa_acumulada,fondo_pendiente_reparto) VALUES (1,?,?,?)", (str(stkg.get("total_staked","0")),str(stkg.get("indice_recompensa_acumulada","0")),str(stkg.get("fondo_pendiente_reparto","0"))))
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        pass
+
 @app.route("/restaurar_alias", methods=["POST"])
 def restaurar_alias_web():
     if not es_localhost(): return "Denegado", 403
@@ -845,6 +869,7 @@ def restaurar_alias_web():
             descifrar_boveda_compat(pw, obj)
             with open(ARCHIVO_BOVEDA, "w", encoding="utf-8") as fb:
                 json.dump(obj, fb, indent=4)
+            sincronizar_estado_inmediato()
             return redirect("/")
         kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=bytes(obj["salt"]), iterations=120000)
         dec = AESGCM(kdf.derive(pw.encode("utf-8"))).decrypt(bytes(obj["iv"]), bytes(obj["ct"]), None).decode("utf-8")
@@ -865,6 +890,7 @@ def subir_boveda_web():
         data = json.loads(f.read().decode("utf-8"))
         if "direccion_publica" not in data or "salt_hex" not in data or "datos_cifrados" not in data: return "Archivo .enc invalido", 400
         with open(ARCHIVO_BOVEDA, "w", encoding="utf-8") as out: json.dump(data, out, indent=4)
+        sincronizar_estado_inmediato()
         return HTML_BASE.replace("__CONTENIDO__", "<div class=app><div class=card><h2>Wallet Restaurada</h2><a href='/'><button class=btn>ENTRAR</button></a></div></div>")
     except Exception as e: return f"Error al leer .enc: {e}", 400
 
@@ -880,6 +906,7 @@ def restaurar_semilla_web():
     dir_pub = "DUN1_" + hashlib.sha256(bytes(pub)).hexdigest()[:32]
     sec = json.dumps({"semilla": sem, "pub": bytes(pub).hex(), "priv": bytes(priv).hex()}).encode()
     cif = Fernet(derivar_clave_pbkdf2(pwd, salt)).encrypt(sec).decode()
+    sincronizar_estado_inmediato()
     with open(ARCHIVO_BOVEDA, "w", encoding="utf-8") as out: json.dump({"direccion_publica": dir_pub, "salt_hex": salt.hex(), "datos_cifrados": cif}, out, indent=4)
     return HTML_BASE.replace("__CONTENIDO__", "<div class=app><div class=card><h2>Wallet Restaurada</h2><a href='/'><button class=btn>ENTRAR</button></a></div></div>")
 
