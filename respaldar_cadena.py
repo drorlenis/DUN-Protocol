@@ -10,5 +10,5 @@ c.execute('DELETE FROM bloques')
 for b in blks:
     c.execute(f'INSERT OR REPLACE INTO bloques ({cols}) VALUES (?,?,?,?,?,?,?,?,?,?)', (b['indice'], b['hash_anterior'], b['hash'], b['timestamp'], b['carril'], b['dificultad'], b['nonce'], b['recompensa'], b['comisiones_dun'], b['minero']))
 c.commit()
-print('SEUILLA_ACTUALIZADA_OK:', len(blks), 'bloques')
+print('SEMILLA_ACTUALIZADA_OK:', len(blks), 'bloques')
 c.close()
