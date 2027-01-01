@@ -703,7 +703,7 @@ HTML_BASE = """<!DOCTYPE html>
 </head>
 <body>
 __CONTENIDO__
-</body>
+<script>setInterval(function(){fetch('/api/latido_ui',{method:'POST'}).catch(function(){});},5000);</script></body>
 </html>"""
 
 @app.route("/manifest.json")
@@ -1776,6 +1776,23 @@ def apagar_nodo():
     if not es_localhost() or not validar_csrf(): return "Denegado", 403
     threading.Timer(0.4, lambda: os._exit(0)).start()
     return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h2>Nodo DUN Apagado Correctamente</h2><p style='color:#94a3b8;'>Ya puedes cerrar esta pestana con seguridad.</p></div></div>")
+
+_ULTIMO_LATIDO_UI = time.time()
+@app.route("/api/latido_ui", methods=["POST"])
+def api_latido_ui():
+    global _ULTIMO_LATIDO_UI
+    if es_localhost(): _ULTIMO_LATIDO_UI = time.time()
+    return {"ok": True}
+
+def _vigilar_cierre_ui():
+    time.sleep(25)
+    while True:
+        time.sleep(5)
+        if not os.environ.get("PORT") and not os.environ.get("URL_NODO_PUBLICO") and (time.time() - _ULTIMO_LATIDO_UI) > 22:
+            os._exit(0)
+
+if not os.environ.get("PORT") and not os.environ.get("URL_NODO_PUBLICO"):
+    threading.Thread(target=_vigilar_cierre_ui, daemon=True).start()
 
 if __name__ == "__main__":
     import webbrowser
