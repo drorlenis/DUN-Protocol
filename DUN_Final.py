@@ -1288,7 +1288,8 @@ def inicio():
             <div class="titulo" style="color:#10b981;">Retiro Libre Cuando Quieras (Parcial o Total)</div>
             <form action="/retirar_staking" method="post">
                 <input type="hidden" name="csrf_token" value="{TOKEN_CSRF}">
-                <input name="monto_retiro" type="number" step="0.00000001" placeholder="Monto a retirar (Max: {fmt_dun(mi_staked_dec)} DUN)">
+                <input id="input-ret" name="monto_retiro" type="number" step="0.00000001" placeholder="Monto a retirar (Max: {fmt_dun(mi_staked_dec)} DUN)">
+                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px;"><button type="button" onclick="setPctRet(0.25)" style="background:#1e293b;color:#10b981;border:1px solid #065f46;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">25%</button><button type="button" onclick="setPctRet(0.50)" style="background:#1e293b;color:#10b981;border:1px solid #065f46;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">50%</button><button type="button" onclick="setPctRet(0.75)" style="background:#1e293b;color:#10b981;border:1px solid #065f46;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">75%</button><button type="button" onclick="setPctRet(1.00)" style="background:#1e293b;color:#10b981;border:1px solid #065f46;border-radius:10px;padding:7px 0;font-weight:800;font-size:12px;cursor:pointer;">100%</button></div>
                 <input name="password" type="password" placeholder="Contrasena de Boveda (Firma ML-DSA-65)" required>
                 <button type="submit" name="modo" value="parcial" class="btn verde" style="margin-bottom:8px;">RETIRAR MONTO + COBRAR GANANCIAS</button>
                 <button type="submit" name="modo" value="todo" class="btn" style="background:#334155;">RETIRAR TODO ({total_retirable} DUN)</button>
@@ -1362,6 +1363,7 @@ def inicio():
         </div>
 
         <div id="p-llaves" class="panel">
+<div style="background:linear-gradient(135deg,#0f172a,#1e1b4b);border:1px solid #4c1d95;border-radius:14px;padding:12px;margin-bottom:14px;"><div style="font-size:11px;font-weight:800;color:#fbbf24;letter-spacing:.5px;">SELLO CRIPTOGRAFICO UNICO DEL NODO (ML-DSA-65)</div><div style="font-size:11px;color:#cbd5e1;margin-top:4px;">1. Direccion: <b>{mi_dir[:16]}...</b> &bull; 2. Alias: <b style="color:#38bdf8">{mi_alias or "Sin registrar"}</b><br>3. Semilla 24 Palabras + 4. Archivo .enc + Contrasena ligados criptograficamente.</div></div>
             {alias_bloque_html}
             <div class="titulo" style="color:#fbbf24;">Ver 24 Palabras Secretas</div>
             <form action="/semilla" method="post">
@@ -1421,6 +1423,7 @@ def inicio():
     </div>
     <script>
         var saldoActualNum = parseFloat("{mi_dun}") || 0;
+function setPctRet(p){{var el=document.getElementById("input-ret");if(el)el.value=(parseFloat("{fmt_dun(mi_staked_dec)}")*p).toFixed(8);}}setInterval(function(){{fetch("/api/estado_red?t="+Date.now(),{{cache:"no-store"}}).then(r=>r.json()).then(d=>{{var b=document.getElementById("mp-live-box");if(b)b.innerText=(d.tx_pendientes||0)+" TXs en mempool | Bloque #"+d.altura+" | Suministro: "+d.suministro_circulante+" DUN";}}).catch(()=>{{}});}},5000);
         function setPctStk(pct) {{
             if (saldoActualNum <= 0) {{
                 document.getElementById('input-stk').value = "0";
