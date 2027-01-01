@@ -1189,7 +1189,7 @@ def api_registrar_alias():
     with cerrojo_red:
         conn = conectar_db()
         try:
-            ex_al = conn.execute("SELECT alias, direccion FROM alias_directorio WHERE alias = ? OR direccion = ?", (al, direccion)).fetchone()
+            ex_al = conn.execute("SELECT alias, direccion FROM alias_directorio WHERE alias = ? OR (direccion = ? AND alias NOT LIKE '@s_%' AND ? NOT LIKE '@s_%')", (al, direccion, al)).fetchone()
             if ex_al:
                 if ex_al["alias"] == al and ex_al["direccion"] == direccion:
                     if bov_cif:
