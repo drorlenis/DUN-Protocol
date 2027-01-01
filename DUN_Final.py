@@ -78,7 +78,12 @@ COMISION_MINIMA_DUN = Decimal("0.00001000")
 MINIMO_STAKING_DUN = Decimal("1.00000000")
 COOLDOWN_MOVIL_SEG = 60
 EXPIRACION_ESCROW_SEG = 86400
-CARRILES = {"ASIC": Decimal("0.50"), "PC": Decimal("0.35"), "MOVIL": Decimal("0.15")}
+CARRILES = {"PC": Decimal("1.00")}
+BLOQUES_FINALIDAD_INMUTABLE = 12
+def calcular_hash_bloque_pq(idx, minero, carril, rec_str, hash_ant, nonce):
+    raw = f"{idx}{minero}{carril}{rec_str}{hash_ant}{nonce}".encode()
+    slt = str(hash_ant).encode()[:16] or b"dun_pq_genesis00"
+    return hashlib.scrypt(raw, salt=slt, n=1024, r=8, p=1, dklen=32).hex()
 
 REGEX_DIRECCION = re.compile(r"^DUN1_[a-f0-9]{32}$")
 cerrojo_red = threading.Lock()
@@ -302,7 +307,7 @@ def verificar_bloque_sobre_anterior(ant, a, ahora_limite=None):
         rec_max = (calcular_recompensa_base(idx) * CARRILES[carril]).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
         if not rec_dec.is_finite() or rec_dec < 0 or rec_dec > rec_max:
             return None
-        rec = hashlib.sha256(f"{idx}{a['minero']}{carril}{a['recompensa']}{a['hash_anterior']}{a['nonce']}".encode()).hexdigest()
+        rec = calcular_hash_bloque_pq(idx, a['minero'], carril, a['recompensa'], a['hash_anterior'], a['nonce'])
         dif_min = 2 if carril == "MOVIL" else 3
         dif_b = int(a.get("dificultad", dif_min))
         if dif_b < dif_min or dif_b > 64:
@@ -700,6 +705,12 @@ def sellar_bloque_consenso(conn, minero, carril, nonce, hash_cliente=None, audit
     hash_ant = str(ult["hash"])
     if audit_hash is not None and str(audit_hash) != hash_ant:
         return None, "Cadena desincronizada, reintentando"
+    ult_50 = [r["minero"] for r in conn.execute("SELECT minero FROM bloques ORDER BY indice DESC LIMIT 50").fetchall()]
+    m_act = len(set(ult_50))
+    if m_act >= 2:
+        k_cool = min(8, m_act // 2)
+        if minero in ult_50[:k_cool]:
+            return None, f"Enfriamiento Anti-Monopolio activo ({k_cool} bloques entre turnos)"
     recompensa = (calcular_recompensa_base(nuevo_idx) * CARRILES[carril]).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
     circ = suministro_total_dec(conn)
     if circ + recompensa > MAX_SUMINISTRO_DUN:
@@ -707,7 +718,7 @@ def sellar_bloque_consenso(conn, minero, carril, nonce, hash_cliente=None, audit
     rec_str = fmt_dun(recompensa)
     dif_bloque = calcular_dificultad(conn, carril)
     prefijo = "0" * min(dif_bloque, 64)
-    hash_real = hashlib.sha256(f"{nuevo_idx}{minero}{carril}{rec_str}{hash_ant}{nonce}".encode()).hexdigest()
+    hash_real = calcular_hash_bloque_pq(nuevo_idx, minero, carril, rec_str, hash_ant, nonce)
     if hash_cliente and hash_real != hash_cliente:
         return None, "Hash no coincide"
     if not hash_real.startswith(prefijo):
@@ -745,8 +756,8 @@ def api_trabajo_movil():
 
 @app.route("/api/minar_movil", methods=["POST", "OPTIONS"])
 def api_minar_movil():
-    if request.method == "OPTIONS":
-        return "", 204
+    if request.method == "OPTIONS": return "", 204
+    return {"error": "Mineria movil deshabilitada: solo Nodos Completos PC/Linux"}, 410
     if not permitir_peticion_api(request.remote_addr):
         return {"error": "Rate limit"}, 429
     datos = request.get_json(silent=True) or {}
@@ -1633,8 +1644,8 @@ def minar_auto():
     hash_b = ""
     nonce = 0
     inicio_n = secrets.randbelow(10**12)
-    for n in range(inicio_n, inicio_n + 120000):
-        h = hashlib.sha256(f"{indice}{mi_dir}{carril}{rec_str}{hash_ant}{n}".encode()).hexdigest()
+    for n in range(inicio_n, inicio_n + 6000):
+        h = calcular_hash_bloque_pq(indice, mi_dir, carril, rec_str, hash_ant, n)
         if h.startswith(objetivo):
             nonce = n
             hash_b = h
