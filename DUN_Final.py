@@ -485,7 +485,7 @@ def sincronizar_con_pares():
     if os.environ.get("RENDER") or os.environ.get("PORT"): return
     d = chr(46)
     url = 'https://dun-protocol' + d + 'onrender' + d + 'com/api/cadena_completa'
-    h = {'User-Agent': 'Mozilla/5.0', 'Origin': 'https://dinerouniversal' + d + 'org'}
+    import uuid, platform; nid = hashlib.sha256(f'{uuid.getnode()}:{platform.node()}'.encode()).hexdigest()[:16]; h = {'User-Agent': 'Mozilla/5.0', 'Origin': 'https://dinerouniversal' + d + 'org', 'X-Nodo-ID': nid}
     while True:
         time.sleep(10)
         try:
@@ -509,7 +509,7 @@ def sincronizar_con_pares():
                 except Exception: pass
             if True:
                 for tx in (data.get("transacciones",[])+data.get("mempool",[])):
-                    conn.execute("INSERT OR REPLACE INTO transacciones (id,bloque_indice,de,para,dun,comision_dun,firma_pq,tx_hash) VALUES (?,?,?,?,?,?,?,?)", (tx.get("id"),tx.get("bloque_indice",-1),tx.get("de",""),tx.get("para",""),tx.get("monto","0"),tx.get("comision_dun","0"),tx.get("firma_pq",""),tx.get("tx_hash",""),tx.get("tx_nonce",""),tx.get("timestamp",0)))
+                    conn.execute("INSERT OR REPLACE INTO transacciones (id,bloque_indice,de,para,dun,comision_dun,firma_pq,tx_hash) VALUES (?,?,?,?,?,?,?,?)", (tx.get("id"),tx.get("bloque_indice",-1),tx.get("de",""),tx.get("para",""),tx.get("dun",tx.get("monto","0")),tx.get("comision_dun","0"),tx.get("firma_pq",""),tx.get("tx_hash","")))
                 for al in data.get("alias",[]):
                     conn.execute("INSERT OR REPLACE INTO alias_directorio (alias,direccion,boveda_cifrada) VALUES (?,?,?)", (al.get("alias"),al.get("direccion"),al.get("boveda_cifrada","")))
                 for st in data.get("staking",[]):
@@ -551,8 +551,12 @@ def sincronizar_premio_usuario_o1(conn, direccion):
 
 def registrar_y_limpiar_nodos(ip):
     ahora = time.time()
+    nid = "".join(c for c in str(request.headers.get("X-Nodo-ID","")).lower() if c in "0123456789abcdef")[:16]
+    clave = f"{ip}:{nid}" if len(nid) == 16 else ip
     with cerrojo_memoria:
-        nodos_activos_mundo[ip] = ahora
+        if len(nid) == 16 and sum(1 for k in nodos_activos_mundo if k.startswith(ip+":")) >= 16 and clave not in nodos_activos_mundo:
+            clave = ip
+        nodos_activos_mundo[clave] = ahora
         if len(nodos_activos_mundo) > 5000:
             for k in [k for k, t in nodos_activos_mundo.items() if (ahora - t) > 600]:
                 del nodos_activos_mundo[k]
