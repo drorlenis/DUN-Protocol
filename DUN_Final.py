@@ -878,7 +878,7 @@ def try_dec(p, o):
 @app.route("/respaldar_boveda")
 def respaldar_boveda_web():
     if not es_localhost() or not os.path.exists(ARCHIVO_BOVEDA): return "Denegado o sin boveda", 403
-    resp = make_response(open(ARCHIVO_BOVEDA, "rb").read())
+    from flask import make_response; resp = make_response(open(ARCHIVO_BOVEDA, "rb").read())
     resp.headers["Content-Type"] = "application/octet-stream"
     resp.headers["Content-Disposition"] = "attachment; filename=boveda_soberana_dun.enc"
     return resp
