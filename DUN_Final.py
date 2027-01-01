@@ -502,6 +502,9 @@ def sincronizar_con_pares():
     while True:
         time.sleep(10)
         try:
+            est = json.loads(urllib.request.urlopen(urllib.request.Request(url.replace("/api/cadena_completa","/api/estado_red"), headers=h), timeout=8).read().decode())
+            c_pre = conectar_db(); alt_p = c_pre.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]; h_p = (c_pre.execute("SELECT hash FROM bloques ORDER BY indice DESC LIMIT 1").fetchone() or [""])[0]; c_pre.close()
+            if int(est.get("altura",0)) == alt_p and est.get("ultimo_hash") == h_p and alt_p > 0: continue
             req = urllib.request.Request(url, headers=h)
             data = json.loads(urllib.request.urlopen(req, timeout=12).read().decode())
             blks = data.get('bloques', [])
@@ -664,9 +667,11 @@ def obtener_saldo_dec(conn, direccion):
     recibido = sum((Decimal(r["dun"]) for r in conn.execute("SELECT dun FROM transacciones WHERE para = ? AND bloque_indice >= 0", (direccion,)).fetchall()), Decimal("0"))
     enviado = sum((Decimal(r["dun"]) + Decimal(r["comision_dun"]) for r in conn.execute("SELECT dun, comision_dun FROM transacciones WHERE de = ?", (direccion,)).fetchall()), Decimal("0"))
     retenido = sum((Decimal(r["dun"]) + Decimal(r["comision_dun"]) for r in conn.execute("SELECT dun, comision_dun FROM pagos_protegidos WHERE de = ? AND estado = 'RETENIDO'", (direccion,)).fetchall()), Decimal("0"))
+    conn.execute("CREATE TABLE IF NOT EXISTS htlc_contratos (id TEXT PRIMARY KEY, de TEXT NOT NULL, para TEXT NOT NULL, dun TEXT NOT NULL, hashlock TEXT NOT NULL, bloque_expiracion INTEGER NOT NULL, estado TEXT NOT NULL, firma_pq TEXT NOT NULL)")
+    ret_htlc = sum((Decimal(r["dun"]) for r in conn.execute("SELECT dun FROM htlc_contratos WHERE de = ? AND estado = 'RETENIDO'", (direccion,)).fetchall()), Decimal("0"))
     stk = conn.execute("SELECT monto_bloqueado FROM staking_usuarios WHERE direccion = ?", (direccion,)).fetchone()
     bloqueado_stk = Decimal(stk["monto_bloqueado"]) if stk else Decimal("0")
-    return (minado + recibido - enviado - retenido - bloqueado_stk).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
+    return (minado + recibido - enviado - retenido - ret_htlc - bloqueado_stk).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
 
 HTML_BASE = """<!DOCTYPE html>
 <html lang="es">
@@ -1369,6 +1374,22 @@ def api_htlc_reembolsar():
             conn.commit()
         finally: conn.close()
     return {"ok": True, "htlc_id": hid, "estado": "REEMBOLSADO"}
+
+@app.route("/api/pares")
+def api_pares():
+    if not permitir_peticion_api(request.remote_addr): return {"error": "Rate limit"}, 429
+    return {"ok": True, "pares": cargar_pares()}
+
+@app.route("/api/bloques_desde")
+def api_bloques_desde():
+    if not permitir_peticion_api(request.remote_addr): return {"error": "Rate limit"}, 429
+    desde = max(0, int(request.args.get("indice", 0)))
+    conn = conectar_db()
+    try:
+        blks = [dict(r) for r in conn.execute("SELECT * FROM bloques WHERE indice >= ? ORDER BY indice ASC LIMIT 500", (desde,)).fetchall()]
+        alt = conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
+    finally: conn.close()
+    return {"ok": True, "altura": alt, "bloques": blks, "pares": cargar_pares()}
 
 @app.route("/api/cadena_completa")
 def api_cadena_completa():
