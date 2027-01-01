@@ -1120,8 +1120,10 @@ def api_staking_movil():
     with cerrojo_red:
         conn = conectar_db()
         try:
-            if conn.execute("SELECT 1 FROM transacciones WHERE tx_hash = ?", (f"STK_{tx_nonce}",)).fetchone():
-                return {"error": "Nonce ya usado"}, 409
+            conn.execute("CREATE TABLE IF NOT EXISTS nonces_staking_usados (tx_nonce TEXT PRIMARY KEY, ts REAL)")
+            if conn.execute("SELECT 1 FROM nonces_staking_usados WHERE tx_nonce = ?", (tx_nonce,)).fetchone() or conn.execute("SELECT 1 FROM transacciones WHERE tx_hash = ?", (f"STK_{tx_nonce}",)).fetchone():
+                return {"error": "Nonce de staking ya usado (Replay bloqueado)"}, 409
+            conn.execute("INSERT INTO nonces_staking_usados (tx_nonce, ts) VALUES (?, ?)", (tx_nonce, time.time()))
             conn.execute("INSERT OR IGNORE INTO estado_staking_global VALUES (1, '0', '0', '0')")
             conn.execute("INSERT OR IGNORE INTO alias_directorio VALUES (?, ?, '')", (ALIAS_FUNDADOR_GENESIS, CEDULA_FUNDADOR_GENESIS))
             g = conn.execute("SELECT indice_recompensa_acumulada, total_staked FROM estado_staking_global WHERE id = 1").fetchone()
@@ -2007,6 +2009,13 @@ def api_reemplazar_cadena_larga():
                 if a.get("boveda_cifrada"):
                     conn.execute("UPDATE alias_directorio SET boveda_cifrada = ? WHERE alias = ? AND direccion = ? AND (boveda_cifrada IS NULL OR boveda_cifrada = '')", (a.get("boveda_cifrada"),a.get("alias"),a.get("direccion")))
             if stk_rem:
+                tot_chk = Decimal("0")
+                for su in stk_rem:
+                    mb_v = validar_decimal_seguro(su.get("monto_bloqueado","0"))
+                    if mb_v is None or mb_v < 0 or not es_direccion_valida(str(su.get("direccion",""))): return {"error": "Staking remoto invalido"}, 400
+                    tot_chk += mb_v
+                if stkg_rem and validar_decimal_seguro(stkg_rem.get("total_staked","0")) != tot_chk:
+                    return {"error": "Total staked no cuadra con suma individual"}, 400
                 conn.execute("DELETE FROM staking_usuarios")
                 for su in stk_rem:
                     conn.execute("INSERT OR REPLACE INTO staking_usuarios (direccion,monto_bloqueado,indice_entrada,recompensas_pendientes) VALUES (?,?,?,?)", (su.get("direccion"),str(su.get("monto_bloqueado","0")),str(su.get("indice_entrada","0")),str(su.get("recompensas_pendientes","0"))))
