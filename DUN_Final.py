@@ -922,6 +922,38 @@ def restaurar_semilla_web():
     sincronizar_estado_inmediato()
     return HTML_BASE.replace("__CONTENIDO__", "<meta http-equiv='refresh' content='0;url=/'><div class=app><div class=card><h2 style='color:#10b981;'>Wallet Restaurada!</h2><a href='/'><button class=btn>ENTRAR</button></a></div></div>")
 
+@app.route("/cambiar_password", methods=["POST"])
+def cambiar_password_web():
+    if not es_localhost() or request.form.get("csrf_token") != TOKEN_CSRF: return "Denegado", 403
+    pa = str(request.form.get("pwd_actual", ""))
+    pn = str(request.form.get("pwd_nueva", ""))
+    if len(pn) < 6 or len(pn) > 128: return HTML_BASE.replace("__CONTENIDO__", "<div class=app><div class=card><h3>La nueva contrasena debe tener entre 6 y 128 caracteres</h3><a href='/'><button class=btn>VOLVER</button></a></div></div>"), 400
+    try:
+        meta = json.load(open(ARCHIVO_BOVEDA, encoding="utf-8"))
+        dat = descifrar_boveda_compat(pa, meta)
+        mi_dir = meta["direccion_publica"]
+        ns = os.urandom(16)
+        ncif = Fernet(derivar_clave_pbkdf2(pn, ns)).encrypt(json.dumps(dat).encode()).decode()
+        nmeta = {"direccion_publica": mi_dir, "salt_hex": ns.hex(), "datos_cifrados": ncif}
+        with open(ARCHIVO_BOVEDA, "w", encoding="utf-8") as f: json.dump(nmeta, f, indent=4)
+        bov_s = json.dumps(nmeta); bov_h = hashlib.sha256(bov_s.encode()).hexdigest()
+        conn = conectar_db()
+        als = [r["alias"] for r in conn.execute("SELECT alias FROM alias_directorio WHERE direccion = ?", (mi_dir,)).fetchall()]
+        for a in als: conn.execute("UPDATE alias_directorio SET boveda_cifrada = ? WHERE alias = ?", (bov_s, a))
+        conn.commit(); conn.close()
+        def _sync_pw():
+            d_ch = chr(46)
+            for a in als:
+                try:
+                    sig = bytes(sign(bytes.fromhex(dat["priv"]), f"ALIAS:{a}:{mi_dir}:{bov_h}".encode())).hex()
+                    rq = urllib.request.Request("https://dun-protocol"+d_ch+"onrender"+d_ch+"com/api/registrar_alias", data=json.dumps({"alias":a,"direccion":mi_dir,"boveda_cifrada":bov_s,"firma_pq":dat["pub"]+":"+sig}).encode(), headers={"Content-Type":"application/json","Origin":"https://dinerouniversal.org"})
+                    urllib.request.urlopen(rq, timeout=12)
+                except Exception: pass
+        threading.Thread(target=_sync_pw, daemon=True).start()
+        return HTML_BASE.replace("__CONTENIDO__", "<div class=app><div class=card><h2 style='color:#10b981;'>Contrasena Maestra Actualizada!</h2><p style='color:#94a3b8;font-size:13px;'>Tu boveda local y respaldo en la red ya usan tu nueva clave.</p><a href='/'><button class=btn>LISTO</button></a></div></div>")
+    except Exception:
+        return HTML_BASE.replace("__CONTENIDO__", "<div class=app><div class=card><h3 style='color:#ef4444;'>Contrasena actual incorrecta</h3><a href='/'><button class=btn>VOLVER</button></a></div></div>"), 403
+
 @app.route("/subir_respaldo_alias", methods=["POST"])
 def subir_respaldo_alias_web():
     if not es_localhost() or request.form.get("csrf_token") != TOKEN_CSRF: return "Denegado", 403
@@ -1470,7 +1502,7 @@ def inicio():
                 <button type="submit" class="btn ambar">REVELAR 24 PALABRAS</button>
             </form>
             <hr style="border-color:#1e293b;margin:14px 0;">
-            <a href="/respaldar_boveda"><button type="button" class="btn" style="background:#334155;">⬇ DESCARGAR COPIA BOVEDA (.ENC)</button></a><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#38bdf8;margin:6px 0;">1. Restaurar con @Alias + Contrasena</h3><form action="/restaurar_alias" method="post"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="alias" type="text" maxlength="32" placeholder="Tu @Alias (ej: @juan)" required><input name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="Contrasena maestra" required><button type="submit" class="btn" style="background:#2563eb;">RESTAURAR DESDE LA RED</button></form><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#10b981;margin:6px 0;">2. Subir Copia de Boveda (.ENC)</h3><form action="/subir_boveda" method="post" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="archivo_enc" type="file" accept=".enc,.json" required><button type="submit" class="btn" style="background:#059669;">CARGAR ARCHIVO .ENC</button></form><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#fbbf24;margin:6px 0;">3. Restaurar con 24 Palabras Secretas</h3><form action="/restaurar_semilla" method="post"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="semilla" type="text" maxlength="512" placeholder="Pega tus 24 palabras separadas por espacio" required><input name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="Nueva contrasena maestra" required><button type="submit" class="btn ambar">RESTAURAR CON 24 PALABRAS</button></form>
+            <h3 style="color:#f43f5e;margin:6px 0;">🔑 Cambiar Contrasena Maestra</h3><form action="/cambiar_password" method="post"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="pwd_actual" type="password" maxlength="128" placeholder="Contrasena actual" required><input name="pwd_nueva" type="password" autocomplete="new-password" maxlength="128" placeholder="Nueva contrasena maestra (min 6)" required><button type="submit" class="btn" style="background:#e11d48;">ACTUALIZAR CONTRASENA MAESTRA</button></form><hr style="border-color:#1e293b;margin:14px 0;"><a href="/respaldar_boveda"><button type="button" class="btn" style="background:#334155;">⬇ DESCARGAR COPIA BOVEDA (.ENC)</button></a><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#38bdf8;margin:6px 0;">1. Restaurar con @Alias + Contrasena</h3><form action="/restaurar_alias" method="post"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="alias" type="text" maxlength="32" placeholder="Tu @Alias (ej: @juan)" required><input name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="Contrasena maestra" required><button type="submit" class="btn" style="background:#2563eb;">RESTAURAR DESDE LA RED</button></form><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#10b981;margin:6px 0;">2. Subir Copia de Boveda (.ENC)</h3><form action="/subir_boveda" method="post" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="archivo_enc" type="file" accept=".enc,.json" required><button type="submit" class="btn" style="background:#059669;">CARGAR ARCHIVO .ENC</button></form><hr style="border-color:#1e293b;margin:14px 0;"><h3 style="color:#fbbf24;margin:6px 0;">3. Restaurar con 24 Palabras Secretas</h3><form action="/restaurar_semilla" method="post"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><input name="semilla" type="text" maxlength="512" placeholder="Pega tus 24 palabras separadas por espacio" required><input name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="Nueva contrasena maestra" required><button type="submit" class="btn ambar">RESTAURAR CON 24 PALABRAS</button></form>
         </div>"""
 
     alias_display = mi_alias if mi_alias else "Sin @alias registrado"
