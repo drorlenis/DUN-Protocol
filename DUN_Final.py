@@ -552,10 +552,12 @@ def sincronizar_premio_usuario_o1(conn, direccion):
 def registrar_y_limpiar_nodos(ip):
     ahora = time.time()
     nid = "".join(c for c in str(request.headers.get("X-Nodo-ID","")).lower() if c in "0123456789abcdef")[:16]
+    if len(nid) != 16 and request.path != "/api/anunciar_nodo":
+        return
     clave = f"{ip}:{nid}" if len(nid) == 16 else ip
     with cerrojo_memoria:
         if len(nid) == 16 and sum(1 for k in nodos_activos_mundo if k.startswith(ip+":")) >= 16 and clave not in nodos_activos_mundo:
-            clave = ip
+            return
         nodos_activos_mundo[clave] = ahora
         if len(nodos_activos_mundo) > 5000:
             for k in [k for k, t in nodos_activos_mundo.items() if (ahora - t) > 600]:
@@ -1391,7 +1393,7 @@ def inicio():
     <div class="app">
         <div class="top-bar">
             <div class="marca"><span class="punto"></span> DUN Wallet</div>
-            <a href="/portal" class="pill">Portal Oficial ↗</a> <a href="/mempool" target="dun_mempool" class="pill" style="background:#78350f;color:#fbbf24;">Mempool ↗</a>
+            <a href="/portal" class="pill">Portal Oficial ↗</a> <a href="/mempool" target="dun_mempool" class="pill" style="background:#78350f;color:#fbbf24;">Mempool ↗</a> <form method="post" action="/apagar_nodo" style="display:inline;margin:0;"><input type="hidden" name="csrf_token" value="{TOKEN_CSRF}"><button type="submit" class="pill" style="background:#dc2626;color:#fff;border:none;cursor:pointer;">Apagar Nodo</button></form>
         </div>
         <div class="hero">
             <div class="saldo" id="dun">{mi_dun} DUN</div>
@@ -1943,6 +1945,12 @@ def api_reemplazar_cadena_larga():
             conn.commit()
         finally: conn.close()
     return {"ok":True, "nueva_altura":len(blks)}
+
+@app.route("/apagar_nodo", methods=["POST"])
+def apagar_nodo():
+    if not es_localhost() or not validar_csrf(): return "Denegado", 403
+    threading.Timer(0.4, lambda: os._exit(0)).start()
+    return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h2>Nodo DUN Apagado Correctamente</h2><p style='color:#94a3b8;'>Ya puedes cerrar esta pestana con seguridad.</p></div></div>")
 
 if __name__ == "__main__":
     import webbrowser
