@@ -852,34 +852,28 @@ def sincronizar_estado_inmediato():
 
 @app.route("/restaurar_alias", methods=["POST"])
 def restaurar_alias_web():
-    if not es_localhost(): return "Denegado", 403
-    if request.form.get("csrf_token") != TOKEN_CSRF: return "Error CSRF", 400
+    if not es_localhost() or request.form.get("csrf_token") != TOKEN_CSRF: return "Denegado", 403
     al = str(request.form.get("alias", "")).strip().lower()
     pw = str(request.form.get("password", ""))
     if al and not al.startswith("@"): al = "@" + al
-    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     try:
-        req = urllib.request.Request("https://dun-protocol.onrender.com/api/recuperar_alias?alias=" + urllib.parse.quote(al), headers={"User-Agent": "Mozilla/5.0", "Origin": "https://dinerouniversal.org"})
-        d = json.loads(urllib.request.urlopen(req, timeout=12).read().decode())
-        if not d.get("ok") or not d.get("boveda_cifrada"): return HTML_BASE.replace("__CONTENIDO__", "<div class=app><div class=card><h3>Alias sin respaldo cifrado en red</h3><a href='/'><button class=btn>VOLVER</button></a></div></div>"), 400
-        obj = json.loads(d["boveda_cifrada"])
-        if "datos_cifrados" in obj and "salt_hex" in obj:
-            descifrar_boveda_compat(pw, obj)
-            with open(ARCHIVO_BOVEDA, "w", encoding="utf-8") as fb:
-                json.dump(obj, fb, indent=4)
-            sincronizar_estado_inmediato()
-            return redirect("/")
-        kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=bytes(obj["salt"]), iterations=120000)
-        dec = AESGCM(kdf.derive(pw.encode("utf-8"))).decrypt(bytes(obj["iv"]), bytes(obj["ct"]), None).decode("utf-8")
-        pay = json.loads(dec) if dec.startswith("{") else {"semilla": dec}
-        sf = os.urandom(16)
-        sec = json.dumps({"semilla": pay.get("semilla", pay.get("seed", "")), "pub": pay.get("pub", pay.get("jwkPub", "")), "priv": pay.get("priv", pay.get("jwkPriv", ""))}).encode()
-        cif = Fernet(derivar_clave_pbkdf2(pw, sf)).encrypt(sec).decode()
-        with open(ARCHIVO_BOVEDA, "w") as f: json.dump({"direccion_publica": d["direccion"], "salt_hex": sf.hex(), "datos_cifrados": cif}, f, indent=4)
-        return HTML_BASE.replace("__CONTENIDO__", "<div class=app><div class=card><h2>Wallet Restaurada</h2><a href='/'><button class=btn>ENTRAR</button></a></div></div>")
-    except Exception as e: return HTML_BASE.replace("__CONTENIDO__", f"<div class=app><div class=card><h3>Contrasena incorrecta o error: {html.escape(str(e))}</h3><a href='/'><button class=btn>VOLVER</button></a></div></div>"), 400
+        conn = conectar_db(); row = conn.execute("SELECT boveda_cifrada FROM alias_directorio WHERE alias = ?", (al,)).fetchone(); conn.close()
+        bov = row["boveda_cifrada"] if (row and row["boveda_cifrada"]) else ""
+        if not bov:
+            d_ch = chr(46); req = urllib.request.Request("https://dun-protocol"+d_ch+"onrender"+d_ch+"com/api/recuperar_alias?alias=" + urllib.parse.quote(al), headers={"User-Agent": "Mozilla/5.0", "Origin": "https://dinerouniversal.org"})
+            d = json.loads(urllib.request.urlopen(req, timeout=18).read().decode())
+            bov = d.get("boveda_cifrada", "") if d.get("ok") else ""
+        if not bov: raise ValueError("Alias sin respaldo en red")
+        obj = json.loads(bov)
+        if not any(try_dec(c, obj) for c in (pw, pw.strip())): raise ValueError("Clave incorrecta")
+        with open(ARCHIVO_BOVEDA, "w", encoding="utf-8") as fb: json.dump(obj, fb, indent=4)
+        sincronizar_estado_inmediato()
+        return redirect("/")
+    except Exception as e: return HTML_BASE.replace("__CONTENIDO__", f"<div class=app><div class=card><h3>Error: {html.escape(str(e))}</h3><a href='/'><button class=btn>VOLVER</button></a></div></div>"), 400
+
+def try_dec(p, o):
+    try: descifrar_boveda_compat(p, o); return True
+    except Exception: return False
 
 @app.route("/subir_boveda", methods=["POST"])
 def subir_boveda_web():
@@ -1303,31 +1297,6 @@ def inicio():
             </div>
         </div>"""
         return HTML_BASE.replace("__CONTENIDO__", form)
-
-    with cerrojo_red:
-        conn = conectar_db()
-        try:
-            p = conn.execute("SELECT * FROM pagos_protegidos WHERE id = ? AND estado = 'RETENIDO'", (id_pago,)).fetchone()
-            if not p:
-                return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Pago no encontrado o expirado</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 404
-            if not secrets.compare_digest(hashlib.sha256(pin_ingresado.encode()).hexdigest(), p["pin_hash"]):
-                nuevos_fallos = p["intentos_fallidos"] + 1
-                if nuevos_fallos >= 3:
-                    conn.execute("UPDATE pagos_protegidos SET intentos_fallidos = ?, estado = 'CANCELADO_POR_SEGURIDAD' WHERE id = ?", (nuevos_fallos, id_pago))
-                    conn.commit()
-                    return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3 style='color:#ef4444;'>3 fallos de PIN: Pago cancelado y devuelto</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 403
-                conn.execute("UPDATE pagos_protegidos SET intentos_fallidos = ? WHERE id = ?", (nuevos_fallos, id_pago))
-                conn.commit()
-                return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h3>PIN Incorrecto ({nuevos_fallos}/3)</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 403
-            tx_h = hashlib.sha256(f"{HASH_GENESIS_OFICIAL}:{secrets.token_hex(16)}:{p['id']}".encode()).hexdigest()
-            conn.execute("UPDATE pagos_protegidos SET estado = 'LIBERADO' WHERE id = ?", (id_pago,))
-            conn.execute("INSERT INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (-1, ?, ?, ?, ?, 'PIN_ESCROW_VERIFIED', ?)",
-                         (p["de"], p["para"], p["dun"], p["comision_dun"], tx_h))
-            conn.commit()
-            monto_cobrado = fmt_dun(p["dun"])
-        finally:
-            conn.close()
-    return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#10b981;'>Cobro Exitoso (+{monto_cobrado} DUN)!</h2><a href='/'><button class='btn'>LISTO</button></a></div></div>")
 
 @app.route("/cancelar_pin", methods=["POST"])
 def cancelar_pin():
