@@ -413,13 +413,7 @@ def auditar_integridad():
         raise RuntimeError("ALERTA: Cadena local corrupta o hash Genesis invalido")
 
 auditar_integridad()
-def if os.path.exists("cadena_semilla.db"):
-    try:
-        c1=conectar_db(); n1=c1.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]; c1.close()
-        c2=sqlite3.connect("cadena_semilla.db"); n2=c2.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]; c2.close()
-        if n2 > n1: shutil.copy2("cadena_semilla.db", DB_PATH)
-    except Exception: pass
-sincronizar_arranque_inicial():
+def sincronizar_arranque_inicial():
     if os.environ.get("RENDER") or os.environ.get("PORT"): return
     try:
         conn = conectar_db()
