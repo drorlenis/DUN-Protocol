@@ -493,11 +493,10 @@ def sincronizar_con_pares():
                 conn.execute('DELETE FROM bloques')
                 for b in blks:
                     conn.execute('INSERT OR REPLACE INTO bloques (indice,hash_anterior,hash,timestamp,carril,dificultad,nonce,recompensa,comisiones_dun,minero) VALUES (?,?,?,?,?,?,?,?,?,?)', (b['indice'], b['hash_anterior'], b['hash'], b['timestamp'], b['carril'], b['dificultad'], b['nonce'], b['recompensa'], b['comisiones_dun'], b['minero']))
-            elif len(blks) != alt_loc:
-                faltantes = [dict(r) for r in conn.execute("SELECT * FROM bloques ORDER BY indice ASC").fetchall()][len(blks):]
-                for bf in faltantes:
-                    try: urllib.request.urlopen(urllib.request.Request(u_sem+"/api/nuevo_bloque", data=json.dumps(bf).encode(), headers={"Content-Type":"application/json","Origin":"https://dinerouniversal.org"}), timeout=6)
-                    except Exception: break
+            elif alt_loc != len(blks):
+                todos_loc = [dict(r) for r in conn.execute("SELECT * FROM bloques ORDER BY indice ASC").fetchall()]
+                try: urllib.request.urlopen(urllib.request.Request("https://dun-protocol"+d+"onrender"+d+"com/api/reemplazar_cadena_larga", data=json.dumps({"bloques":todos_loc}).encode(), headers={"Content-Type":"application/json","Origin":"https://dinerouniversal.org"}), timeout=15)
+                except Exception: pass
             if True:
                 for tx in (data.get("transacciones",[])+data.get("mempool",[])):
                     conn.execute("INSERT OR REPLACE INTO transacciones (id,bloque_indice,de,para,dun,comision_dun,firma_pq,tx_hash) VALUES (?,?,?,?,?,?,?,?)", (tx.get("id"),tx.get("bloque_indice",-1),tx.get("de",""),tx.get("para",""),tx.get("monto","0"),tx.get("comision_dun","0"),tx.get("firma_pq",""),tx.get("tx_hash",""),tx.get("tx_nonce",""),tx.get("timestamp",0)))
