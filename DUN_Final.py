@@ -413,7 +413,13 @@ def auditar_integridad():
         raise RuntimeError("ALERTA: Cadena local corrupta o hash Genesis invalido")
 
 auditar_integridad()
-def sincronizar_arranque_inicial():
+def if os.path.exists("cadena_semilla.db"):
+    try:
+        c1=conectar_db(); n1=c1.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]; c1.close()
+        c2=sqlite3.connect("cadena_semilla.db"); n2=c2.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]; c2.close()
+        if n2 > n1: shutil.copy2("cadena_semilla.db", DB_PATH)
+    except Exception: pass
+sincronizar_arranque_inicial():
     if os.environ.get("RENDER") or os.environ.get("PORT"): return
     try:
         conn = conectar_db()
@@ -1894,6 +1900,27 @@ def enviar():
     return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#10b981;'>Pago de {fmt_dun(monto)} DUN Enviado!</h2><p style='font-size:12px;color:#94a3b8;'>Comision ({fmt_dun(comision)} DUN) destinada al Pool de Staking.</p><a href='/'><button class='btn'>LISTO</button></a></div></div>")
 
 print("=== DUN FINAL MAESTRO LIMPIO EN PUERTO 5000 ===")
+
+
+@app.route("/api/reemplazar_cadena_larga", methods=["POST"])
+def api_reemplazar_cadena_larga():
+    data = request.get_json(silent=True) or {}
+    blks = data.get("bloques", [])
+    if not isinstance(blks, list) or len(blks) == 0: return {"error":"Vacio"}, 400
+    if blks[0].get("hash") != "000e025e89d573a4863ec74c0c471a3635e9dc85d7e89637efd42b9c2acea32c": return {"error":"Genesis invalido"}, 400
+    for i in range(1, len(blks)):
+        if int(blks[i]["indice"]) != i or blks[i]["hash_anterior"] != blks[i-1]["hash"] or not str(blks[i]["hash"]).startswith("0"*int(blks[i]["dificultad"])): return {"error":"Cadena invalida"}, 400
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            alt_act = conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
+            if len(blks) <= alt_act: return {"ok":True, "nota":"Ya actualizada"}
+            conn.execute("DELETE FROM bloques")
+            for b in blks:
+                conn.execute("INSERT INTO bloques (indice,timestamp,minero,carril,recompensa,comisiones_dun,dificultad,hash_anterior,nonce,hash) VALUES (?,?,?,?,?,?,?,?,?,?)", (int(b["indice"]),float(b["timestamp"]),str(b["minero"]),str(b["carril"]),str(b["recompensa"]),str(b.get("comisiones_dun","0")),int(b["dificultad"]),str(b["hash_anterior"]),str(b["nonce"]),str(b["hash"])))
+            conn.commit()
+        finally: conn.close()
+    return {"ok":True, "nueva_altura":len(blks)}
 
 if __name__ == "__main__":
     import webbrowser
