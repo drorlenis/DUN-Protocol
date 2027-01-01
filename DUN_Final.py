@@ -1152,7 +1152,7 @@ def api_registrar_alias():
         return {"error": "Rate limit"}, 429
     datos = request.get_json(silent=True) or {}
     al = str(datos.get("alias", "")).strip().lower()
-    bov_cif = str(datos.get("boveda_cifrada", "")).strip()[:16384]
+    bov_cif = str(datos.get("boveda_cifrada", "")).strip()[:65536]
     direccion = str(datos.get("direccion", "")).strip()
     firma_pq = str(datos.get("firma_pq", ""))
     if not al.startswith("@"):
