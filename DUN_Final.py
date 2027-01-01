@@ -708,7 +708,7 @@ def sellar_bloque_consenso(conn, minero, carril, nonce, hash_cliente=None, audit
     hash_ant = str(ult["hash"])
     if audit_hash is not None and str(audit_hash) != hash_ant:
         return None, "Cadena desincronizada, reintentando"
-    ult_50 = [r["minero"] for r in conn.execute("SELECT minero FROM bloques ORDER BY indice DESC LIMIT 50").fetchall()]
+    ult_50 = [r["minero"] for r in conn.execute("SELECT minero FROM bloques WHERE minero != 'GENESIS_DUN' ORDER BY indice DESC LIMIT 50").fetchall()]
     m_act = len(set(ult_50))
     if m_act >= 2:
         k_cool = min(8, m_act // 2)
