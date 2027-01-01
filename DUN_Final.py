@@ -2009,10 +2009,20 @@ def api_reemplazar_cadena_larga():
                 if a.get("boveda_cifrada"):
                     conn.execute("UPDATE alias_directorio SET boveda_cifrada = ? WHERE alias = ? AND direccion = ? AND (boveda_cifrada IS NULL OR boveda_cifrada = '')", (a.get("boveda_cifrada"),a.get("alias"),a.get("direccion")))
             if stk_rem:
+                sal_c = {}
+                for b in blks:
+                    sal_c[b["minero"]] = sal_c.get(b["minero"], Decimal("0")) + Decimal(str(b["recompensa"]))
+                for t in txs_rem:
+                    if int(t.get("bloque_indice",-1)) >= 0:
+                        sal_c[t["para"]] = sal_c.get(t["para"], Decimal("0")) + Decimal(str(t["dun"]))
+                    if t["de"] not in ("CAJA_COMISIONES_RED","STAKING_POOL"):
+                        sal_c[t["de"]] = sal_c.get(t["de"], Decimal("0")) - (Decimal(str(t["dun"])) + Decimal(str(t["comision_dun"])))
                 tot_chk = Decimal("0")
                 for su in stk_rem:
+                    d_su = str(su.get("direccion",""))
                     mb_v = validar_decimal_seguro(su.get("monto_bloqueado","0"))
-                    if mb_v is None or mb_v < 0 or not es_direccion_valida(str(su.get("direccion",""))): return {"error": "Staking remoto invalido"}, 400
+                    max_stk_dir = sal_c.get(d_su, Decimal("0"))
+                    if mb_v is None or mb_v < 0 or not es_direccion_valida(d_su) or mb_v > max_stk_dir: return {"error": "Staking supera saldo real en cadena"}, 400
                     tot_chk += mb_v
                 if stkg_rem and validar_decimal_seguro(stkg_rem.get("total_staked","0")) != tot_chk:
                     return {"error": "Total staked no cuadra con suma individual"}, 400
