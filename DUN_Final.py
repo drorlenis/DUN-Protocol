@@ -362,11 +362,10 @@ def verificar_lista_bloques(bloques):
         if rec_dec is None:
             return False
         if i >= 200:
-
             ult_12 = [b["minero"] for b in bloques[max(0, i-12):i] if b.get("minero") != "GENESIS_DUN"]
-        m_act = len(set(ult_12))
-        if m_act >= 3 and a["minero"] in ult_12[-min(6, m_act // 2):]:
-            return False
+            m_act = len(set(ult_12))
+            if m_act >= 3 and a["minero"] in ult_12[-min(6, m_act // 2):]:
+                return False
         suministro_acum += rec_dec
         if suministro_acum > MAX_SUMINISTRO_DUN:
             return False
