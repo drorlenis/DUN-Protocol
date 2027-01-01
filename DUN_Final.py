@@ -868,7 +868,7 @@ def restaurar_alias_web():
         if not any(try_dec(c, obj) for c in (pw, pw.strip())): raise ValueError("Clave incorrecta")
         with open(ARCHIVO_BOVEDA, "w", encoding="utf-8") as fb: json.dump(obj, fb, indent=4)
         sincronizar_estado_inmediato()
-        return redirect("/")
+        return HTML_BASE.replace("__CONTENIDO__", "<meta http-equiv='refresh' content='0;url=/'><div class=app><div class=card><h2 style='color:#10b981;'>Wallet Restaurada!</h2><a href='/'><button class=btn>ENTRAR</button></a></div></div>")
     except Exception as e: return HTML_BASE.replace("__CONTENIDO__", f"<div class=app><div class=card><h3>Error: {html.escape(str(e))}</h3><a href='/'><button class=btn>VOLVER</button></a></div></div>"), 400
 
 def try_dec(p, o):
