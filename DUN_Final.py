@@ -1063,7 +1063,7 @@ def api_staking_movil():
             if conn.execute("SELECT 1 FROM transacciones WHERE tx_hash = ?", (f"STK_{tx_nonce}",)).fetchone():
                 return {"error": "Nonce ya usado"}, 409
             conn.execute("INSERT OR IGNORE INTO estado_staking_global VALUES (1, '0', '0', '0')")
-        conn.execute("INSERT OR IGNORE INTO alias_directorio VALUES (?, ?, '')", (ALIAS_FUNDADOR_GENESIS, CEDULA_FUNDADOR_GENESIS))
+            conn.execute("INSERT OR IGNORE INTO alias_directorio VALUES (?, ?, '')", (ALIAS_FUNDADOR_GENESIS, CEDULA_FUNDADOR_GENESIS))
             g = conn.execute("SELECT indice_recompensa_acumulada, total_staked FROM estado_staking_global WHERE id = 1").fetchone()
             if accion == "bloquear":
                 monto = validar_decimal_seguro(monto_str)
