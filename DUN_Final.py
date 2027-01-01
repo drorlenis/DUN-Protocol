@@ -214,6 +214,8 @@ def permitir_peticion_api(ip, limite_por_min=1800):
     ip = obtener_ip_real()
     ahora = time.time()
     with cerrojo_memoria:
+        if len(historial_api_ip) > 50000:
+            for k_ip in list(historial_api_ip.keys())[:10000]: historial_api_ip.pop(k_ip, None)
         tiempos = [t for t in historial_api_ip.get(ip, []) if (ahora - t) < 60]
         if len(tiempos) >= limite_por_min:
             historial_api_ip[ip] = tiempos
