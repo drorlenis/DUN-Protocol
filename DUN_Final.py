@@ -312,6 +312,8 @@ def verificar_bloque_sobre_anterior(ant, a, ahora_limite=None):
         if not rec_dec.is_finite() or rec_dec < 0 or rec_dec > rec_max:
             return None
         rec = calcular_hash_bloque_pq(idx, a['minero'], carril, a['recompensa'], a['hash_anterior'], a['nonce'])
+        if carril == "MOVIL" and idx > 1:
+            return None
         dif_min = 2 if carril == "MOVIL" else 3
         dif_b = int(a.get("dificultad", dif_min))
         if dif_b < dif_min or dif_b > 64:
@@ -358,6 +360,10 @@ def verificar_lista_bloques(bloques):
             return False
         rec_dec = verificar_bloque_sobre_anterior(ant, a, ahora_limite)
         if rec_dec is None:
+            return False
+        ult_50 = [b["minero"] for b in bloques[max(0, i-50):i] if b.get("minero") != "GENESIS_DUN"]
+        m_act = len(set(ult_50))
+        if m_act >= 2 and a["minero"] in ult_50[-min(8, m_act // 2):]:
             return False
         suministro_acum += rec_dec
         if suministro_acum > MAX_SUMINISTRO_DUN:
@@ -1008,10 +1014,6 @@ def api_nuevo_bloque():
             )
             for txh in tx_hashes:
                 conn.execute("UPDATE transacciones SET bloque_indice = ? WHERE tx_hash = ?", (int(b["indice"]), str(txh)))
-            pend_auto = conn.execute("SELECT tx_hash, comision_dun FROM transacciones WHERE bloque_indice = -1 ORDER BY id ASC LIMIT 50").fetchall()
-            for pa in pend_auto:
-                conn.execute("UPDATE transacciones SET bloque_indice = ? WHERE tx_hash = ?", (int(b["indice"]), pa["tx_hash"]))
-                acreditar_comision_al_pool_o1(conn, Decimal(str(pa["comision_dun"])))
             conn.commit()
         finally:
             conn.close()
@@ -1916,14 +1918,14 @@ print("=== DUN FINAL MAESTRO LIMPIO EN PUERTO 5000 ===")
 
 @app.route("/api/reemplazar_cadena_larga", methods=["POST"])
 def api_reemplazar_cadena_larga():
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=30): return {"error":"Rate limit"}, 429
     data = request.get_json(silent=True) or {}
     blks = data.get("bloques", [])
-    if not isinstance(blks, list) or len(blks) == 0: return {"error":"Vacio"}, 400
+    txs_rem = data.get("transacciones", [])
+    if not isinstance(blks, list) or len(blks) == 0 or not isinstance(txs_rem, list): return {"error":"Vacio"}, 400
     if blks[0].get("hash") != HASH_GENESIS_OFICIAL or (len(blks) > 1 and blks[1].get("minero") != CEDULA_FUNDADOR_GENESIS): return {"error":"Linaje Genesis Fundador invalido"}, 400
-    for k in range(1, len(blks)):
-        b = blks[k]
-        h_calc = calcular_hash_bloque_pq(int(b["indice"]), str(b["minero"]), str(b["carril"]), str(b["recompensa"]), str(b["hash_anterior"]), str(b["nonce"]))
-        if int(b["indice"]) != k or b["hash_anterior"] != blks[k-1]["hash"] or b["hash"] != h_calc or not h_calc.startswith("0"*int(b["dificultad"])): return {"error":"PoW Scrypt o enlace invalido"}, 400
+    if not verificar_lista_bloques(blks): return {"error":"Cadena rechazada por reglas de consenso"}, 400
+    if txs_rem and not validar_contabilidad_completa(blks, txs_rem): return {"error":"Contabilidad o firmas invalidas"}, 400
     with cerrojo_red:
         conn = conectar_db()
         try:
