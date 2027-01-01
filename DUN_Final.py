@@ -349,6 +349,14 @@ def verificar_firma_tx_remota(t):
         return False
     return False
 
+def gana_cadena_matematica(blks_rem, alt_loc, hash_loc):
+    if len(blks_rem) > alt_loc: return True
+    if len(blks_rem) == alt_loc and alt_loc > 0 and hash_loc:
+        h_r = str(blks_rem[-1].get("hash", ""))
+        if len(h_r) == 64 and len(hash_loc) == 64 and h_r != hash_loc:
+            return int(h_r, 16) < int(hash_loc, 16)
+    return False
+
 def verificar_lista_bloques(bloques):
     if not bloques or bloques[0]["hash"] != HASH_GENESIS_OFICIAL:
         return False
@@ -504,7 +512,7 @@ def sincronizar_con_pares():
             ult_hash = blks[-1]['hash']
             row_loc = conn.execute('SELECT hash FROM bloques WHERE indice=?', (ult_idx,)).fetchone()
             hash_loc_en_punta = row_loc[0] if row_loc else None
-            if (max(len(blks), alt_loc) == len(blks) and len(blks) != alt_loc) or (len(blks) == alt_loc and hash_loc_en_punta != ult_hash):
+            if gana_cadena_matematica(blks, alt_loc, hash_loc_en_punta):
                 conn.execute('DELETE FROM bloques')
                 for b in blks:
                     conn.execute('INSERT OR REPLACE INTO bloques (indice,hash_anterior,hash,timestamp,carril,dificultad,nonce,recompensa,comisiones_dun,minero) VALUES (?,?,?,?,?,?,?,?,?,?)', (b['indice'], b['hash_anterior'], b['hash'], b['timestamp'], b['carril'], b['dificultad'], b['nonce'], b['recompensa'], b['comisiones_dun'], b['minero']))
@@ -2024,7 +2032,8 @@ def api_reemplazar_cadena_larga():
             tx_act = conn.execute("SELECT COUNT(*) FROM transacciones").fetchone()[0]
             stk_act = conn.execute("SELECT COUNT(*) FROM staking_usuarios").fetchone()[0]
             mismo_estado = (len(blks) == alt_act and alt_act > 0 and blks[-1]["hash"] == conn.execute("SELECT hash FROM bloques ORDER BY indice DESC LIMIT 1").fetchone()[0] and (len(txs_rem) > tx_act or len(stk_rem) > stk_act))
-            if not (len(blks) > alt_act or mismo_estado): return {"error":"Cadena rechazada: no supera altura actual"}, 409
+            h_act_p = (conn.execute("SELECT hash FROM bloques ORDER BY indice DESC LIMIT 1").fetchone() or [""])[0]
+            if not (gana_cadena_matematica(blks, alt_act, h_act_p) or mismo_estado): return {"error":"Cadena rechazada: no supera altura ni menor hash PoW"}, 409
             if alt_act > BLOQUES_FINALIDAD_INMUTABLE:
                 idx_fin = alt_act - BLOQUES_FINALIDAD_INMUTABLE
                 h_fin = conn.execute("SELECT hash FROM bloques WHERE indice=?", (idx_fin,)).fetchone()[0]
