@@ -1404,7 +1404,7 @@ def inicio():
         <div id="p-minar" class="panel" style="display:block;">
             <div class="titulo">Mineria Activa ({contar_nodos()} Nodos)</div>
             <select id="carril">
-                <option value="PC">Computadora PC (35% = 17.5 DUN)</option>
+                <option value="PC">Nodo Completo PC (100% = 50 DUN)</option>
                 <option value="MOVIL">Telefono Movil (15% = 7.5 DUN)</option>
                 <option value="ASIC">Equipos de Mineria ASIC / Rig (35% = 17.5 DUN)</option>
             </select>
