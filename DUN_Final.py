@@ -1417,8 +1417,6 @@ def inicio():
             <div class="titulo">Mineria Activa ({contar_nodos()} Nodos)</div>
             <select id="carril">
                 <option value="PC">Nodo Completo PC (100% = 50 DUN)</option>
-                <option value="MOVIL">Telefono Movil (15% = 7.5 DUN)</option>
-                <option value="ASIC">Equipos de Mineria ASIC / Rig (35% = 17.5 DUN)</option>
             </select>
             <div style="display:flex;justify-content:space-between;font-size:12px;color:#64748b;margin-bottom:8px;">
                 <span id="blk">Bloque #{altura} (Dif {dificultad})</span>
