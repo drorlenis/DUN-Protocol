@@ -1288,6 +1288,88 @@ def api_registrar_alias():
             conn.close()
     return {"ok": True}
 
+@app.route("/api/htlc/<htlc_id>")
+def api_htlc_estado(htlc_id):
+    if not permitir_peticion_api(request.remote_addr): return {"error": "Rate limit"}, 429
+    conn = conectar_db()
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS htlc_contratos (id TEXT PRIMARY KEY, de TEXT NOT NULL, para TEXT NOT NULL, dun TEXT NOT NULL, hashlock TEXT NOT NULL, bloque_expiracion INTEGER NOT NULL, estado TEXT NOT NULL, firma_pq TEXT NOT NULL)")
+        r = conn.execute("SELECT * FROM htlc_contratos WHERE id = ?", (str(htlc_id)[:64],)).fetchone()
+    finally: conn.close()
+    if not r: return {"error": "HTLC no encontrado"}, 404
+    return {"ok": True, "htlc": dict(r)}
+
+@app.route("/api/htlc/crear", methods=["POST"])
+def api_htlc_crear():
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=60): return {"error": "Rate limit"}, 429
+    d = request.get_json(silent=True) or {}
+    de_d, pa_d = str(d.get("de","")).strip(), str(d.get("para","")).strip()
+    hlock = str(d.get("hashlock","")).strip().lower()
+    nonce = str(d.get("tx_nonce","")).strip()
+    fpq = str(d.get("firma_pq","")).strip()
+    dun_d = validar_decimal_seguro(d.get("dun","0"))
+    try: bexp = int(d.get("bloque_expiracion", 0))
+    except Exception: bexp = 0
+    if not es_direccion_valida(de_d) or not es_direccion_valida(pa_d) or not dun_d or dun_d <= 0 or len(hlock) != 128 or len(nonce) != 32 or ":" not in fpq: return {"error": "Parametros HTLC invalidos"}, 400
+    pub_h, sig_h = fpq.split(":", 1)
+    msg = f"HTLC_CREAR:{de_d}:{pa_d}:{fmt_dun(dun_d)}:{hlock}:{bexp}:{nonce}".encode()
+    try:
+        pb, sb = bytes.fromhex(pub_h), bytes.fromhex(sig_h)
+        if derivar_direccion_desde_pub(pb) != de_d or not verificar_ml_dsa_65(pb, msg, sb): return {"error": "Firma ML-DSA-65 invalida"}, 403
+    except Exception: return {"error": "Firma invalida"}, 400
+    hid = hashlib.sha256(msg).hexdigest()[:32]
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            conn.execute("CREATE TABLE IF NOT EXISTS htlc_contratos (id TEXT PRIMARY KEY, de TEXT NOT NULL, para TEXT NOT NULL, dun TEXT NOT NULL, hashlock TEXT NOT NULL, bloque_expiracion INTEGER NOT NULL, estado TEXT NOT NULL, firma_pq TEXT NOT NULL)")
+            alt = conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
+            if bexp <= alt: return {"error": "bloque_expiracion debe ser mayor a altura actual"}, 400
+            if conn.execute("SELECT 1 FROM htlc_contratos WHERE id = ?", (hid,)).fetchone(): return {"error": "HTLC duplicado"}, 409
+            if obtener_saldo_dec(conn, de_d) < dun_d: return {"error": "Saldo insuficiente para HTLC"}, 400
+            conn.execute("INSERT INTO htlc_contratos VALUES (?,?,?,?,?,?,?,?)", (hid, de_d, pa_d, fmt_dun(dun_d), hlock, bexp, "RETENIDO", fpq))
+            conn.commit()
+        finally: conn.close()
+    return {"ok": True, "htlc_id": hid, "estado": "RETENIDO"}
+
+@app.route("/api/htlc/cobrar", methods=["POST"])
+def api_htlc_cobrar():
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=60): return {"error": "Rate limit"}, 429
+    d = request.get_json(silent=True) or {}
+    hid = str(d.get("htlc_id","")).strip()[:64]
+    pre = str(d.get("preimagen",""))
+    if not hid or not pre or len(pre) > 256: return {"error": "Datos invalidos"}, 400
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            conn.execute("CREATE TABLE IF NOT EXISTS htlc_contratos (id TEXT PRIMARY KEY, de TEXT NOT NULL, para TEXT NOT NULL, dun TEXT NOT NULL, hashlock TEXT NOT NULL, bloque_expiracion INTEGER NOT NULL, estado TEXT NOT NULL, firma_pq TEXT NOT NULL)")
+            r = conn.execute("SELECT * FROM htlc_contratos WHERE id = ? AND estado = 'RETENIDO'", (hid,)).fetchone()
+            if not r: return {"error": "HTLC no disponible"}, 404
+            if hashlib.sha3_512(pre.encode()).hexdigest() != r["hashlock"]: return {"error": "Preimagen SHA3-512 incorrecta"}, 403
+            txh = hashlib.sha256(f"HTLC_SETTLE:{hid}:{pre}".encode()).hexdigest()
+            conn.execute("UPDATE htlc_contratos SET estado = 'LIBERADO' WHERE id = ?", (hid,))
+            conn.execute("INSERT INTO transacciones (bloque_indice, de, para, dun, comision_dun, firma_pq, tx_hash) VALUES (-1, ?, ?, ?, '0', ?, ?)", (r["de"], r["para"], r["dun"], r["firma_pq"], txh))
+            conn.commit()
+        finally: conn.close()
+    return {"ok": True, "htlc_id": hid, "estado": "LIBERADO"}
+
+@app.route("/api/htlc/reembolsar", methods=["POST"])
+def api_htlc_reembolsar():
+    if not permitir_peticion_api(request.remote_addr, limite_por_min=60): return {"error": "Rate limit"}, 429
+    d = request.get_json(silent=True) or {}
+    hid = str(d.get("htlc_id","")).strip()[:64]
+    with cerrojo_red:
+        conn = conectar_db()
+        try:
+            conn.execute("CREATE TABLE IF NOT EXISTS htlc_contratos (id TEXT PRIMARY KEY, de TEXT NOT NULL, para TEXT NOT NULL, dun TEXT NOT NULL, hashlock TEXT NOT NULL, bloque_expiracion INTEGER NOT NULL, estado TEXT NOT NULL, firma_pq TEXT NOT NULL)")
+            alt = conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
+            r = conn.execute("SELECT * FROM htlc_contratos WHERE id = ? AND estado = 'RETENIDO'", (hid,)).fetchone()
+            if not r: return {"error": "HTLC no disponible"}, 404
+            if alt < int(r["bloque_expiracion"]): return {"error": "Aun no vence bloque_expiracion"}, 400
+            conn.execute("UPDATE htlc_contratos SET estado = 'REEMBOLSADO' WHERE id = ?", (hid,))
+            conn.commit()
+        finally: conn.close()
+    return {"ok": True, "htlc_id": hid, "estado": "REEMBOLSADO"}
+
 @app.route("/api/cadena_completa")
 def api_cadena_completa():
     if not permitir_peticion_api(request.remote_addr):
