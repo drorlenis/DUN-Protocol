@@ -1699,8 +1699,14 @@ def retirar_staking():
                              (mi_dir, str(ganancia), tx_h))
                 difundir_tx_a_pares({"de": "CAJA_COMISIONES_RED", "para": mi_dir, "dun": str(ganancia), "comision_dun": "0", "firma_pq": "REAL_YIELD_FEE_PAYOUT", "tx_hash": tx_h})
             conn.execute("UPDATE estado_staking_global SET total_staked = ? WHERE id = 1", (str(max(Decimal("0"), total_global - capital_retirado)),))
-            conn.execute("UPDATE staking_usuarios SET monto_bloqueado = ?, recompensas_pendientes = '0' WHERE direccion = ?", (str(capital_restante), mi_dir))
+            if capital_restante <= 0:
+                conn.execute("DELETE FROM staking_usuarios WHERE direccion = ?", (mi_dir,))
+            else:
+                conn.execute("UPDATE staking_usuarios SET monto_bloqueado = ?, recompensas_pendientes = '0' WHERE direccion = ?", (str(capital_restante), mi_dir))
             conn.commit()
+            if capital_restante <= 0:
+                tx_nr=secrets.token_hex(16); mr_s=fmt_dun(capital_retirado); msg_r=f"STAKING:retirar:{mi_dir}:{mr_s}:{tx_nr}".encode(); sig_r=sign(bytes.fromhex(sec_s["priv"]),msg_r).hex(); pay_r={"accion":"retirar","direccion":mi_dir,"monto":mr_s,"tx_nonce":tx_nr,"firma_pq":sec_s["pub"]+":"+sig_r}
+                threading.Thread(target=lambda: [requests.post(u+"/api/staking_movil", json=pay_r, timeout=8, headers={"Origin":"https://dinerouniversal.org"}) for u in list(dict.fromkeys(["https://onrender.com"]+cargar_pares()))], daemon=True).start()
         finally:
             conn.close()
     return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#10b981;'>Retiro Exitoso (+{fmt_dun(capital_retirado + ganancia)} DUN)!</h2><a href='/'><button class='btn'>LISTO</button></a></div></div>")
