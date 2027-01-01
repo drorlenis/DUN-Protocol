@@ -830,7 +830,7 @@ def restaurar_alias_web():
     if not es_localhost(): return "Denegado", 403
     if request.form.get("csrf_token") != TOKEN_CSRF: return "Error CSRF", 400
     al = str(request.form.get("alias", "")).strip().lower()
-    pw = str(request.form.get("password", "")).strip()
+    pw = str(request.form.get("password", ""))
     if al and not al.startswith("@"): al = "@" + al
     from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
     from cryptography.hazmat.primitives import hashes
@@ -1831,7 +1831,9 @@ def reg_alias():
         return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Contrasena Incorrecta</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 403
     priv_h = datos.get("priv") or datos.get("priv_hex") or datos.get("llave_priv_hex")
     pub_h = datos.get("pub") or datos.get("llave_pub_hex") or ""
-    mensaje_alias = f"ALIAS:{al}:{mi_dir}".encode()
+    bov_str = json.dumps(meta)
+    bov_h = hashlib.sha256(bov_str.encode()).hexdigest()
+    mensaje_alias = f"ALIAS:{al}:{mi_dir}:{bov_h}".encode()
     firma = sign(bytes.fromhex(priv_h), mensaje_alias)
     firma_y_pub = f"{pub_h}:{bytes(firma).hex()}"
 
@@ -1842,9 +1844,9 @@ def reg_alias():
                 return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h3 style='color:#ef4444;'>El usuario {html.escape(al)} ya existe</h3><a href='/'><button class='btn'>ELEGIR OTRO</button></a></div></div>"), 400
             if conn.execute("SELECT 1 FROM alias_directorio WHERE direccion = ?", (mi_dir,)).fetchone():
                 return HTML_BASE.replace("__CONTENIDO__", "<div class='app'><div class='card'><h3>Tu wallet ya tiene un @alias asignado</h3><a href='/'><button class='btn'>VOLVER</button></a></div></div>"), 400
-            conn.execute("INSERT INTO alias_directorio (alias, direccion) VALUES (?, ?)", (al, mi_dir))
+            conn.execute("INSERT INTO alias_directorio (alias, direccion, boveda_cifrada) VALUES (?, ?, ?)", (al, mi_dir, bov_str))
             conn.commit()
-            difundir_alias_a_pares({"alias": al, "direccion": mi_dir, "firma_pq": firma_y_pub})
+            difundir_alias_a_pares({"alias": al, "direccion": mi_dir, "boveda_cifrada": bov_str, "firma_pq": firma_y_pub})
         finally:
             conn.close()
     return HTML_BASE.replace("__CONTENIDO__", f"<div class='app'><div class='card'><h2 style='color:#38bdf8;'>Usuario {html.escape(al)} Firmado y Registrado!</h2><a href='/'><button class='btn'>VOLVER</button></a></div></div>")
