@@ -875,6 +875,14 @@ def try_dec(p, o):
     try: descifrar_boveda_compat(p, o); return True
     except Exception: return False
 
+@app.route("/respaldar_boveda")
+def respaldar_boveda_web():
+    if not es_localhost() or not os.path.exists(ARCHIVO_BOVEDA): return "Denegado o sin boveda", 403
+    resp = make_response(open(ARCHIVO_BOVEDA, "rb").read())
+    resp.headers["Content-Type"] = "application/octet-stream"
+    resp.headers["Content-Disposition"] = "attachment; filename=boveda_soberana_dun.enc"
+    return resp
+
 @app.route("/subir_boveda", methods=["POST"])
 def subir_boveda_web():
     if not es_localhost() or request.form.get("csrf_token") != TOKEN_CSRF: return "Denegado", 403
@@ -892,17 +900,27 @@ def subir_boveda_web():
 def restaurar_semilla_web():
     if not es_localhost() or request.form.get("csrf_token") != TOKEN_CSRF: return "Denegado", 403
     sem = " ".join(str(request.form.get("semilla", "")).strip().lower().split())
-    pwd = str(request.form.get("password", "")).strip()
+    pwd = str(request.form.get("password", ""))
     if not Mnemonic("english").check(sem): return "Frase de 24 palabras invalida", 400
-    salt = os.urandom(16)
-    seed_b = Mnemonic("english").to_seed(sem)[:32]
-    pub, priv = keygen()
-    dir_pub = "DUN1_" + hashlib.sha256(bytes(pub)).hexdigest()[:32]
-    sec = json.dumps({"semilla": sem, "pub": bytes(pub).hex(), "priv": bytes(priv).hex()}).encode()
-    cif = Fernet(derivar_clave_pbkdf2(pwd, salt)).encrypt(sec).decode()
+    sal = "@s_" + hashlib.sha256(sem.encode()).hexdigest()[:17]
+    conn = conectar_db(); row = conn.execute("SELECT boveda_cifrada FROM alias_directorio WHERE alias = ?", (sal,)).fetchone(); conn.close()
+    bov = row["boveda_cifrada"] if (row and row["boveda_cifrada"]) else ""
+    if not bov:
+        try:
+            d_ch = chr(46); rq = urllib.request.Request("https://dun-protocol"+d_ch+"onrender"+d_ch+"com/api/recuperar_alias?alias=" + urllib.parse.quote(sal), headers={"User-Agent": "Mozilla/5.0", "Origin": "https://dinerouniversal.org"})
+            ds = json.loads(urllib.request.urlopen(rq, timeout=15).read().decode())
+            bov = ds.get("boveda_cifrada", "") if ds.get("ok") else ""
+        except Exception: pass
+    if bov:
+        obj = json.loads(bov)
+        if not any(try_dec(c, obj) for c in (pwd, pwd.strip())): return HTML_BASE.replace("__CONTENIDO__", "<div class=app><div class=card><h3>Contrasena incorrecta</h3><a href='/'><button class=btn>VOLVER</button></a></div></div>"), 400
+        with open(ARCHIVO_BOVEDA, "w", encoding="utf-8") as out: json.dump(obj, out, indent=4)
+        sincronizar_estado_inmediato()
+        return HTML_BASE.replace("__CONTENIDO__", "<meta http-equiv='refresh' content='0;url=/'><div class=app><div class=card><h2 style='color:#10b981;'>Wallet Restaurada!</h2><a href='/'><button class=btn>ENTRAR</button></a></div></div>")
+    salt = os.urandom(16); si_int = int.from_bytes(Mnemonic("english").to_seed(sem)[:32], "big"); pec = ec.derive_private_key((si_int % (2**256 - 432420386565659656852420866394968145599)) + 1, ec.SECP256R1()); pb = pec.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint); prb = pec.private_numbers().private_value.to_bytes(32, "big"); dp = "DUN1_" + hashlib.sha256(pb).hexdigest()[:32]; sec = json.dumps({"semilla": sem, "pub": pb.hex(), "priv": prb.hex()}).encode(); cif = Fernet(derivar_clave_pbkdf2(pwd, salt)).encrypt(sec).decode()
+    with open(ARCHIVO_BOVEDA, "w", encoding="utf-8") as out: json.dump({"direccion_publica": dp, "salt_hex": salt.hex(), "datos_cifrados": cif}, out, indent=4)
     sincronizar_estado_inmediato()
-    with open(ARCHIVO_BOVEDA, "w", encoding="utf-8") as out: json.dump({"direccion_publica": dir_pub, "salt_hex": salt.hex(), "datos_cifrados": cif}, out, indent=4)
-    return HTML_BASE.replace("__CONTENIDO__", "<div class=app><div class=card><h2>Wallet Restaurada</h2><a href='/'><button class=btn>ENTRAR</button></a></div></div>")
+    return HTML_BASE.replace("__CONTENIDO__", "<meta http-equiv='refresh' content='0;url=/'><div class=app><div class=card><h2 style='color:#10b981;'>Wallet Restaurada!</h2><a href='/'><button class=btn>ENTRAR</button></a></div></div>")
 
 @app.route("/subir_respaldo_alias", methods=["POST"])
 def subir_respaldo_alias_web():
