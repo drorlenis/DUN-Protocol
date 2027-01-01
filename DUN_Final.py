@@ -503,9 +503,15 @@ def sincronizar_con_pares():
                 conn.execute('DELETE FROM bloques')
                 for b in blks:
                     conn.execute('INSERT OR REPLACE INTO bloques (indice,hash_anterior,hash,timestamp,carril,dificultad,nonce,recompensa,comisiones_dun,minero) VALUES (?,?,?,?,?,?,?,?,?,?)', (b['indice'], b['hash_anterior'], b['hash'], b['timestamp'], b['carril'], b['dificultad'], b['nonce'], b['recompensa'], b['comisiones_dun'], b['minero']))
-            elif alt_loc != len(blks):
+            txs_loc = [dict(r) for r in conn.execute("SELECT * FROM transacciones ORDER BY id ASC").fetchall()]
+            als_loc = [dict(r) for r in conn.execute("SELECT * FROM alias_directorio").fetchall()]
+            stk_loc = [dict(r) for r in conn.execute("SELECT * FROM staking_usuarios").fetchall()]
+            stkg_row = conn.execute("SELECT * FROM estado_staking_global WHERE id=1").fetchone()
+            stkg_loc = dict(stkg_row) if stkg_row else {}
+            if alt_loc > len(blks) or (alt_loc == len(blks) and ((len(txs_loc) > len(data.get("transacciones",[]))) or (len(stk_loc) > len(data.get("staking",[]))))):
                 todos_loc = [dict(r) for r in conn.execute("SELECT * FROM bloques ORDER BY indice ASC").fetchall()]
-                try: urllib.request.urlopen(urllib.request.Request("https://dun-protocol"+d+"onrender"+d+"com/api/reemplazar_cadena_larga", data=json.dumps({"bloques":todos_loc}).encode(), headers={"Content-Type":"application/json","Origin":"https://dinerouniversal.org"}), timeout=15)
+                pay_full = {"bloques":todos_loc,"transacciones":txs_loc,"alias":als_loc,"staking":stk_loc,"staking_global":stkg_loc}
+                try: urllib.request.urlopen(urllib.request.Request("https://dun-protocol"+d+"onrender"+d+"com/api/reemplazar_cadena_larga", data=json.dumps(pay_full).encode(), headers={"Content-Type":"application/json","Origin":"https://dinerouniversal.org","X-Nodo-ID":nid}), timeout=18)
                 except Exception: pass
             if True:
                 for tx in (data.get("transacciones",[])+data.get("mempool",[])):
@@ -1934,7 +1940,14 @@ def api_reemplazar_cadena_larga():
         conn = conectar_db()
         try:
             alt_act = conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
-            if not (len(blks) > alt_act): return {"error":"Cadena rechazada: no supera altura actual"}, 409
+            txs_rem = data.get("transacciones", [])
+            als_rem = data.get("alias", [])
+            stk_rem = data.get("staking", [])
+            stkg_rem = data.get("staking_global", {})
+            tx_act = conn.execute("SELECT COUNT(*) FROM transacciones").fetchone()[0]
+            stk_act = conn.execute("SELECT COUNT(*) FROM staking_usuarios").fetchone()[0]
+            mismo_estado = (len(blks) == alt_act and alt_act > 0 and blks[-1]["hash"] == conn.execute("SELECT hash FROM bloques ORDER BY indice DESC LIMIT 1").fetchone()[0] and (len(txs_rem) > tx_act or len(stk_rem) > stk_act))
+            if not (len(blks) > alt_act or mismo_estado): return {"error":"Cadena rechazada: no supera altura actual"}, 409
             if alt_act > BLOQUES_FINALIDAD_INMUTABLE:
                 idx_fin = alt_act - BLOQUES_FINALIDAD_INMUTABLE
                 h_fin = conn.execute("SELECT hash FROM bloques WHERE indice=?", (idx_fin,)).fetchone()[0]
@@ -1942,6 +1955,18 @@ def api_reemplazar_cadena_larga():
             conn.execute("DELETE FROM bloques")
             for b in blks:
                 conn.execute("INSERT INTO bloques (indice,timestamp,minero,carril,recompensa,comisiones_dun,dificultad,hash_anterior,nonce,hash) VALUES (?,?,?,?,?,?,?,?,?,?)", (int(b["indice"]),float(b["timestamp"]),str(b["minero"]),str(b["carril"]),str(b["recompensa"]),str(b.get("comisiones_dun","0")),int(b["dificultad"]),str(b["hash_anterior"]),str(b["nonce"]),str(b["hash"])))
+            if txs_rem:
+                conn.execute("DELETE FROM transacciones")
+                for t in txs_rem:
+                    conn.execute("INSERT OR REPLACE INTO transacciones (id,bloque_indice,de,para,dun,comision_dun,firma_pq,tx_hash) VALUES (?,?,?,?,?,?,?,?)", (t.get("id"),int(t.get("bloque_indice",-1)),str(t.get("de","")),str(t.get("para","")),str(t.get("dun",t.get("monto","0"))),str(t.get("comision_dun","0")),str(t.get("firma_pq","")),str(t.get("tx_hash",""))))
+            for a in als_rem:
+                conn.execute("INSERT OR REPLACE INTO alias_directorio (alias,direccion,boveda_cifrada) VALUES (?,?,?)", (a.get("alias"),a.get("direccion"),a.get("boveda_cifrada","")))
+            if stk_rem:
+                conn.execute("DELETE FROM staking_usuarios")
+                for su in stk_rem:
+                    conn.execute("INSERT OR REPLACE INTO staking_usuarios (direccion,monto_bloqueado,indice_entrada,recompensas_pendientes) VALUES (?,?,?,?)", (su.get("direccion"),str(su.get("monto_bloqueado","0")),str(su.get("indice_entrada","0")),str(su.get("recompensas_pendientes","0"))))
+            if stkg_rem:
+                conn.execute("INSERT OR REPLACE INTO estado_staking_global (id,total_staked,indice_recompensa_acumulada,fondo_pendiente_reparto) VALUES (1,?,?,?)", (str(stkg_rem.get("total_staked","0")),str(stkg_rem.get("indice_recompensa_acumulada","0")),str(stkg_rem.get("fondo_pendiente_reparto","0"))))
             conn.commit()
         finally: conn.close()
     return {"ok":True, "nueva_altura":len(blks)}
