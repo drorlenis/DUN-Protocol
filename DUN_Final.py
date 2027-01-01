@@ -1914,14 +1914,20 @@ def api_reemplazar_cadena_larga():
     data = request.get_json(silent=True) or {}
     blks = data.get("bloques", [])
     if not isinstance(blks, list) or len(blks) == 0: return {"error":"Vacio"}, 400
-    if blks[0].get("hash") != "000e025e89d573a4863ec74c0c471a3635e9dc85d7e89637efd42b9c2acea32c": return {"error":"Genesis invalido"}, 400
-    for i in range(1, len(blks)):
-        if int(blks[i]["indice"]) != i or blks[i]["hash_anterior"] != blks[i-1]["hash"] or not str(blks[i]["hash"]).startswith("0"*int(blks[i]["dificultad"])): return {"error":"Cadena invalida"}, 400
+    if blks[0].get("hash") != HASH_GENESIS_OFICIAL: return {"error":"Genesis invalido"}, 400
+    for k in range(1, len(blks)):
+        b = blks[k]
+        h_calc = calcular_hash_bloque_pq(int(b["indice"]), str(b["minero"]), str(b["carril"]), str(b["recompensa"]), str(b["hash_anterior"]), str(b["nonce"]))
+        if int(b["indice"]) != k or b["hash_anterior"] != blks[k-1]["hash"] or b["hash"] != h_calc or not h_calc.startswith("0"*int(b["dificultad"])): return {"error":"PoW Scrypt o enlace invalido"}, 400
     with cerrojo_red:
         conn = conectar_db()
         try:
             alt_act = conn.execute("SELECT COUNT(*) FROM bloques").fetchone()[0]
-            if len(blks) <= alt_act: return {"ok":True, "nota":"Ya actualizada"}
+            if not (len(blks) > alt_act): return {"error":"Cadena rechazada: no supera altura actual"}, 409
+            if alt_act > BLOQUES_FINALIDAD_INMUTABLE:
+                idx_fin = alt_act - BLOQUES_FINALIDAD_INMUTABLE
+                h_fin = conn.execute("SELECT hash FROM bloques WHERE indice=?", (idx_fin,)).fetchone()[0]
+                if blks[idx_fin]["hash"] != h_fin: return {"error":"Finalidad inmutable (12 bloques) violada"}, 403
             conn.execute("DELETE FROM bloques")
             for b in blks:
                 conn.execute("INSERT INTO bloques (indice,timestamp,minero,carril,recompensa,comisiones_dun,dificultad,hash_anterior,nonce,hash) VALUES (?,?,?,?,?,?,?,?,?,?)", (int(b["indice"]),float(b["timestamp"]),str(b["minero"]),str(b["carril"]),str(b["recompensa"]),str(b.get("comisiones_dun","0")),int(b["dificultad"]),str(b["hash_anterior"]),str(b["nonce"]),str(b["hash"])))
