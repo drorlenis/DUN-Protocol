@@ -746,7 +746,7 @@ def sellar_bloque_consenso(conn, minero, carril, nonce, hash_cliente=None, audit
         return None, "Cadena desincronizada, reintentando"
     ult_50 = [r["minero"] for r in conn.execute("SELECT minero FROM bloques WHERE minero != 'GENESIS_DUN' ORDER BY indice DESC LIMIT 50").fetchall()]
     m_act = len(set(ult_50))
-    if m_act >= 2 and (time.time() - float(ultimo["timestamp"])) < 45:
+    if m_act >= 2 and (time.time() - float(ult["timestamp"])) < 45:
         k_cool = min(8, m_act // 2)
         if minero in ult_50[:k_cool]:
             return None, f"Enfriamiento Anti-Monopolio activo ({k_cool} bloques entre turnos)"
@@ -1827,8 +1827,8 @@ def minar_auto():
     try:
         ultimo = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 1").fetchone()
         ahora = time.time()
-        if (ahora - float(ultimo["timestamp"])) < INTERVALO_MINIMO_BLOQUE_SEG:
-            espera = int(INTERVALO_MINIMO_BLOQUE_SEG - (ahora - float(ultimo["timestamp"])))
+        if (ahora - float(ult["timestamp"])) < INTERVALO_MINIMO_BLOQUE_SEG:
+            espera = int(INTERVALO_MINIMO_BLOQUE_SEG - (ahora - float(ult["timestamp"])))
             return {"ok": False, "msg": f"Sincronizando bloque global ({espera}s)..."}
         carril = request.args.get("carril", "PC")
         if carril not in CARRILES:
