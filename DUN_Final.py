@@ -1827,7 +1827,7 @@ def minar_auto():
     try:
         ultimo = conn.execute("SELECT * FROM bloques ORDER BY indice DESC LIMIT 1").fetchone()
         ahora = time.time()
-        if (ahora - float(ult["timestamp"])) < INTERVALO_MINIMO_BLOQUE_SEG:
+        if (ahora - float(ultimo["timestamp"])) < INTERVALO_MINIMO_BLOQUE_SEG:
             espera = int(INTERVALO_MINIMO_BLOQUE_SEG - (ahora - float(ult["timestamp"])))
             return {"ok": False, "msg": f"Sincronizando bloque global ({espera}s)..."}
         carril = request.args.get("carril", "PC")
