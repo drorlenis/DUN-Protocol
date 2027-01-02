@@ -300,7 +300,7 @@ def verificar_bloque_sobre_anterior(ant, a, ahora_limite=None):
         ahora_limite = time.time() + 15
     try:
         idx = int(a["indice"])
-        if idx != int(ant["indice"]) + 1 or a["hash_anterior"] != ant["hash"] or float(a["timestamp"]) <= float(ant["timestamp"]):
+        if idx != int(ant["indice"]) + 1 or a["hash_anterior"] != ant["hash"] or float(a["timestamp"]) < float(ant["timestamp"]) - 120:
             return None
         if float(a["timestamp"]) > ahora_limite:
             return None
